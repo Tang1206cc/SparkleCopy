@@ -1,0 +1,33 @@
+# Contributing to SparkleCopy
+
+Issues and pull requests are welcome in English or Chinese. 欢迎使用中文提交问题和改进。
+
+For a bug, include the macOS version, chip, SparkleCopy version/build, the affected surface (main window, menu bar or quick panel), and steps using sample clipboard content. For permission problems, include whether recording was enabled and which shortcut was selected. Use fictional text and files in screenshots and archive examples. [Report sensitive issues privately](SECURITY.md).
+
+## Set up a change
+
+Use full Xcode on macOS. Run `swift test` from the root. If you add a Swift file or a bundled resource, check the inputs to `scripts/generate-xcode-project.py`, regenerate the project, and include the resulting Xcode changes in your pull request.
+
+To check that the app compiles without a developer certificate:
+
+```sh
+xcodebuild -project SparkleCopy.xcodeproj -scheme SparkleCopy \
+  -configuration Release -destination 'generic/platform=macOS' \
+  -derivedDataPath output/Build CODE_SIGNING_ALLOWED=NO build
+```
+
+For runtime checks, build the signed app as described in the [README](README.md). These entry points exercise the native app with sample data:
+
+```sh
+output/SparkleCopy.app/Contents/MacOS/SparkleCopy --self-test
+output/SparkleCopy.app/Contents/MacOS/SparkleCopy --audit-checks
+output/SparkleCopy.app/Contents/MacOS/SparkleCopy --preview
+```
+
+The self-test uses a named pasteboard. The audit exercises storage, clipboard representation and window behavior with temporary data. Preview opens the real interface with an in-memory library. Close the preview normally when finished.
+
+## Send a pull request
+
+Describe the user-visible change, how to reproduce it and the checks you ran. For interface changes, show the affected light or dark appearance using sample content. For changes to persistence or imports, cover existing archives and the failure path as well as a successful write.
+
+Keep changes focused. Version and build numbers are maintained in `Resources/Info.plist`. Contributions are accepted under the [Apache License 2.0](LICENSE).

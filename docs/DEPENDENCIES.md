@@ -1,0 +1,18 @@
+# Dependencies and artwork
+
+| Material | Source and use | Distribution |
+| --- | --- | --- |
+| SparkleCopy, CopyCore and their tests | Swift sources in this repository, including the Sparkle feedback client and its localized strings | Apache-2.0 applies to the project's original work. |
+| Apple frameworks, Swift libraries and system symbols | SwiftUI, AppKit, Carbon, Service Management and other SDK modules provide the native UI, pasteboard, shortcuts and system integration. Symbols, system fonts and the Glass sound are requested by name at runtime. | The build uses the installed Apple SDK. The repository contains no SDK, font files, sound recordings or SF Symbols asset pack. |
+| libxml2 | The HTML-to-text reader in `AppModel.swift` calls the macOS system library through its SDK module. | The repository contains no libxml2 source, headers or library binary. Upstream publishes its [copyright and permission notices](https://github.com/GNOME/libxml2/blob/master/Copyright). |
+| Application icon | Sparkle's clipboard-and-star artwork. [The drawing script](../scripts/make-icon.swift) produces the iconset used to build AppIcon.icns. | Project artwork. |
+| SparkleAI Verify mark | The feedback form displays the brand image in [FeedbackResources](../Sources/SparkleCopy/FeedbackResources). | Project artwork. The trademark provisions of Apache-2.0 apply. |
+| README illustrations | Localized product views composed from SparkleCopy’s own interface using synthetic library entries and a generated abstract image. | English and Chinese images are checked into the repository for offline viewing. |
+
+[Package.swift](../Package.swift) declares the app, its local core target and the tests. There are no remote Swift package dependencies or vendored frameworks. The Xcode project links the platform libraries supplied by macOS. List the actual linked libraries of a local build with:
+
+```sh
+otool -L output/SparkleCopy.app/Contents/MacOS/SparkleCopy
+```
+
+The root [LICENSE](../LICENSE) and [NOTICE](../NOTICE) are included in the app bundle’s resources. Copyright and trademark rights in third-party system components remain with their owners.
