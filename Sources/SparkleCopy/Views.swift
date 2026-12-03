@@ -320,7 +320,7 @@ struct LibraryView: View {
         let clips = self.clips
         let chosen = clips.first { $0.id == selected } ?? clips.first
         let head = page == .history ? clips.first.map(HistoryHead.init) : nil
-        Group {
+        let layout = Group {
             if compact {
                 VStack(spacing: 0) {
                     header
@@ -334,7 +334,8 @@ struct LibraryView: View {
                 splitLibrary(clips, chosen: chosen, head: head)
             }
         }
-        .tint(PaperPalette.accent)
+
+        let library = layout.tint(PaperPalette.accent)
         .background(LibraryKeyboard(handle: { key in
             if key == 53, selecting { endSelection(); return true }
             if key == 53, let dismiss { dismiss(); return true }
@@ -351,7 +352,8 @@ struct LibraryView: View {
             guard selecting, !batchBusy else { return false }
             selection = Set(clips.map(\.id)); return true
         }))
-        .onChange(of: page) { _, _ in query = ""; kind = nil; group = nil; selected = nil; endSelection() }
+
+        let filteredLibrary = library.onChange(of: page) { _, _ in query = ""; kind = nil; group = nil; selected = nil; endSelection() }
         .onChange(of: query) { _, _ in selected = nil; selection.removeAll(); selectionAnchor = nil }
         .onChange(of: kind) { _, _ in selected = nil; selection.removeAll(); selectionAnchor = nil }
         .onChange(of: group) { _, _ in selected = nil; selection.removeAll(); selectionAnchor = nil }
@@ -362,7 +364,8 @@ struct LibraryView: View {
         .onDisappear { model.clipDragCoordinator.cancel() }
         .onChange(of: model.state.phraseGroups) { _, _ in resetMissingGroup() }
         .onChange(of: model.state.favoriteGroups) { _, _ in resetMissingGroup() }
-        .onAppear { if page == .history { prepareForDisplay() } }
+
+        filteredLibrary.onAppear { if page == .history { prepareForDisplay() } }
         .onReceive(NotificationCenter.default.publisher(for: .copyPanelShown)) { _ in if compact { prepareForDisplay() } }
         .onReceive(NotificationCenter.default.publisher(for: .copyMainShown)) { _ in if !compact && page == .history { prepareForDisplay() } }
         .sheet(isPresented: $editor) { PhraseEditor(model: model, clip: editing, initialGroup: group ?? "") }
