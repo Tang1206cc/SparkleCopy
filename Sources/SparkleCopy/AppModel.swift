@@ -46,24 +46,8 @@ final class ClipImagePreview {
 
 enum ClipboardAccess { case allowed, denied, pending }
 @MainActor final class AppModel: ObservableObject {
-    lazy var feedback = FeedbackForm()
-    static var legalURL: String {
-        #if SWIFT_PACKAGE
-        return "https://sparkleai.top/zh-Hans/legal/sparklecopy/"
-        #else
-        return Bundle.main.object(forInfoDictionaryKey: "SparkleLegalURL") as? String ?? ""
-        #endif
-    }
-
-    static func legalLink(for language: String) -> URL? {
-        guard var parts = URLComponents(string: legalURL), parts.scheme == "https", parts.host == "sparkleai.top",
-              parts.user == nil, parts.password == nil, parts.port == nil, parts.query == nil, parts.fragment == nil,
-              parts.path == "/zh-Hans/legal/sparklecopy/", Localization.supportedLanguages.contains(language) else { return nil }
-        parts.path = "/\(language)/legal/sparklecopy/"
-        return parts.url
-    }
-
-    static var legalLink: URL? { legalLink(for: Localization.effectiveLanguage(Localization.language)) }
+    lazy var updates = UpdateModel()
+    let legal = LegalWindow()
     @Published var state = LibrarySnapshot()
     enum DataTransferPhase { case idle, choosing, processing }
     @Published var dataTransferPhase: DataTransferPhase = .idle
@@ -679,7 +663,7 @@ enum ClipboardAccess { case allowed, denied, pending }
         var state = LibrarySnapshot()
         for (title, text, kind) in [
             ("让每一次拷贝，都有回响。", "把临时的灵感留住，让常用的话语触手可及。", ClipKind.text),
-            ("Sparkle", "https://sparkleai.top", .link),
+            ("Sparkle", "https://github.com/Tang1206cc/SparkleCopy", .link),
             ("项目笔记", "保持轻巧，专注手边的事。\n\n原生 macOS 体验 · 本地保存 · 随时取用", .text)
         ] {
             var clip = Clip(kind: kind, title: title, text: text, source: "预览示例", items: [[Representation(NSPasteboard.PasteboardType.string.rawValue, Data(text.utf8))]])

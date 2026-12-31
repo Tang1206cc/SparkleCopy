@@ -24,6 +24,7 @@ jobs:
         run: swift test
       - name: Compile the macOS app for Apple silicon and Intel
         run: |
+          bash scripts/prepare-framework.sh
           xcodebuild -project SparkleCopy.xcodeproj -scheme SparkleCopy \
             -configuration Release -destination 'generic/platform=macOS' \
             -derivedDataPath output/Build ARCHS='arm64 x86_64' \
@@ -32,5 +33,6 @@ jobs:
           architectures=$(lipo -archs "$app/Contents/MacOS/SparkleCopy")
           echo "Built architectures: $architectures"
           [[ "$architectures" == "arm64 x86_64" || "$architectures" == "x86_64 arm64" ]]
+          test -x "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
           cmp LICENSE "$app/Contents/Resources/LICENSE"
           cmp NOTICE "$app/Contents/Resources/NOTICE"

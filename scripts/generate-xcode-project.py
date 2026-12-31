@@ -8,9 +8,13 @@ def q(s): return '"' + s.replace('"', '\\"') + '"'
 objects=[]
 def add(key, body): objects.append(f'{uid(key)} = {{ {body} }};')
 sources=sorted(str(p.relative_to(root)) for p in (root/'Sources').rglob('*.swift'))
-resources=['Resources/AppIcon.icns','Resources/PrivacyInfo.xcprivacy','LICENSE','NOTICE']
-resources += sorted(str(p.relative_to(root)) for p in (root/'Sources/SparkleCopy/FeedbackResources').iterdir() if p.suffix in {'.json', '.png'})
-refs=[]
+resources=['Resources/AppIcon.icns','Resources/PrivacyInfo.xcprivacy']
+resources += sorted(str(p.relative_to(root)) for p in (root/'Sources/SparkleCopy/DistributionResources').iterdir() if p.is_file() and not p.name.startswith('.'))
+refs=[uid('sparkle')]
+add('sparkle','isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = output/SparkleSDK/Sparkle.xcframework; sourceTree = SOURCE_ROOT;')
+add('link',f'isa = PBXBuildFile; fileRef = {uid("sparkle")};')
+add('copy',f'isa = PBXBuildFile; fileRef = {uid("sparkle")}; settings = {{ATTRIBUTES = (CodeSignOnCopy,RemoveHeadersOnCopy,);}};')
+add('embed',f'isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = ({uid("copy")}); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0;')
 for path in sources+resources:
  typ='sourcecode.swift' if path.endswith('.swift') else 'image.icns' if path.endswith('.icns') else 'text.json' if path.endswith('.json') else 'image.png' if path.endswith('.png') else 'text.xml' if path.endswith('.xcprivacy') else 'text'
  add('file:'+path, f'isa = PBXFileReference; lastKnownFileType = {typ}; path = {q(path)}; sourceTree = SOURCE_ROOT;')
@@ -21,9 +25,9 @@ add('products', f'isa = PBXGroup; children = ({uid("app")}); name = Products; so
 add('main', f'isa = PBXGroup; children = ({",".join(refs+[uid("products")])}); sourceTree = "<group>";')
 for name, paths, isa in [('sources',sources,'PBXSourcesBuildPhase'),('resources',resources,'PBXResourcesBuildPhase')]:
  add(name, f'isa = {isa}; buildActionMask = 2147483647; files = ({",".join(uid("build:"+p) for p in paths)}); runOnlyForDeploymentPostprocessing = 0;')
-add('frameworks','isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;')
+add('frameworks',f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({uid("link")}); runOnlyForDeploymentPostprocessing = 0;')
 settings='MACOSX_DEPLOYMENT_TARGET = 15.0; SDKROOT = macosx; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES;'
-appsettings='PRODUCT_NAME = SparkleCopy; PRODUCT_BUNDLE_IDENTIFIER = com.sparklecopy.mac; INFOPLIST_FILE = Resources/Info.plist; CODE_SIGN_ENTITLEMENTS = Resources/SparkleCopy.entitlements; ENABLE_APP_SANDBOX = YES; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = NO; CODE_SIGN_STYLE = Manual; COMBINE_HIDPI_IMAGES = YES; SWIFT_EMIT_LOC_STRINGS = NO;'
+appsettings='LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks"; PRODUCT_NAME = SparkleCopy; PRODUCT_BUNDLE_IDENTIFIER = com.sparklecopy.mac; INFOPLIST_FILE = Resources/Info.plist; CODE_SIGN_ENTITLEMENTS = Resources/SparkleCopy.entitlements; ENABLE_APP_SANDBOX = YES; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = NO; CODE_SIGN_STYLE = Manual; COMBINE_HIDPI_IMAGES = YES; SWIFT_EMIT_LOC_STRINGS = NO;'
 for scope in ['project','target']:
  for config in ['Debug','Release']:
   flags=settings if scope=='project' else appsettings
@@ -31,7 +35,7 @@ for scope in ['project','target']:
   else: flags+=' SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";'
   add(scope+config, f'isa = XCBuildConfiguration; buildSettings = {{{flags}}}; name = {config};')
  add(scope+'configs',f'isa = XCConfigurationList; buildConfigurations = ({uid(scope+"Debug")},{uid(scope+"Release")}); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;')
-add('target',f'isa = PBXNativeTarget; buildConfigurationList = {uid("targetconfigs")}; buildPhases = ({uid("sources")},{uid("frameworks")},{uid("resources")}); buildRules = (); dependencies = (); name = SparkleCopy; productName = SparkleCopy; productReference = {uid("app")}; productType = "com.apple.product-type.application";')
+add('target',f'isa = PBXNativeTarget; buildConfigurationList = {uid("targetconfigs")}; buildPhases = ({uid("sources")},{uid("frameworks")},{uid("resources")},{uid("embed")}); buildRules = (); dependencies = (); name = SparkleCopy; productName = SparkleCopy; productReference = {uid("app")}; productType = "com.apple.product-type.application";')
 add('project',f'isa = PBXProject; attributes = {{LastUpgradeCheck = 2700; }}; buildConfigurationList = {uid("projectconfigs")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = "zh-Hans"; hasScannedForEncodings = 0; knownRegions = ("zh-Hans", "zh-Hant", en, ja, de, fr, es, ko, "pt-BR", it, nl, ru, Base); mainGroup = {uid("main")}; productRefGroup = {uid("products")}; projectDirPath = ""; projectRoot = ""; targets = ({uid("target")});')
 (project/'project.pbxproj').write_text('// !$*UTF8*$!\n{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {\n'+'\n'.join(objects)+f'\n}}; rootObject = {uid("project")}; }}\n')
 schemes=project/'xcshareddata/xcschemes'; schemes.mkdir(parents=True,exist_ok=True)

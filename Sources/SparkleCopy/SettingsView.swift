@@ -238,7 +238,7 @@ struct SettingsView: View {
     }
 }
 
-private struct PaperSettingsLayout<Content: View>: View {
+struct PaperSettingsLayout<Content: View>: View {
     let page: Page
     let subtitle: String
     var tileColors: [Color] = [Color(red: 0.45, green: 0.31, blue: 0.92), Color(red: 0.34, green: 0.20, blue: 0.78)]
@@ -388,8 +388,8 @@ struct LanguageView: View {
 
 struct AboutView: View {
     private var versionString: String {
-        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"
+        let short = Distribution.version
+        let build = Distribution.build
         return "\(short) (\(build))"
     }
 
@@ -448,13 +448,13 @@ struct AboutView: View {
                 .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
 
                 HStack(spacing: 10) {
-                    SystemIconTile(symbol: "globe",
+                    SystemIconTile(symbol: "chevron.left.forwardslash.chevron.right",
                                    colors: [Color(red: 0.16, green: 0.58, blue: 0.96), Color(red: 0.08, green: 0.42, blue: 0.85)],
                                    size: 26, iconSize: 12, radius: 6)
-                    Text(L("Sparkle官网："))
+                    Text(L("SparkleAI 官方仓库"))
                         .foregroundStyle(PaperPalette.subdued)
-                    Button { NSWorkspace.shared.open(URL(string: "https://sparkleai.top")!) } label: {
-                        Label("sparkleai.top", systemImage: "arrow.up.right")
+                    Button { NSWorkspace.shared.open(URL(string: "https://github.com/Tang1206cc/SparkleCopy")!) } label: {
+                        Label("Tang1206cc/SparkleCopy", systemImage: "arrow.up.right")
                             .fontWeight(.medium)
                     }
                     .buttonStyle(DocumentLinkStyle())

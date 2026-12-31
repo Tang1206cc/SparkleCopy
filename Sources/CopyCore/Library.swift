@@ -234,10 +234,14 @@ public final class LibraryStore {
     private var persistedData: Data?
     public static let itemLimit = 8 * 1024 * 1024
     public static let storageLimit = 64 * 1024 * 1024
+    // An unreadable sandbox container must never be mistaken for a new library.
+    private static func readIfPresent(_ url: URL) throws -> Data? {
+        do { return try Data(contentsOf: url, options: .mappedIfSafe) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+    }
     public init(url: URL) throws {
         self.url = url
-        if FileManager.default.fileExists(atPath: url.path) {
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        if let data = try Self.readIfPresent(url) {
             guard data.count <= Self.storageLimit else { throw LibraryError.capacity }
             do { snapshot = try JSONDecoder().decode(LibrarySnapshot.self, from: data) }
             catch { throw LibraryError.corrupt }
@@ -257,7 +261,7 @@ public final class LibraryStore {
         defer { Darwin.close(descriptor) }
         guard flock(descriptor, LOCK_EX) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { flock(descriptor, LOCK_UN) }
-        let current = FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url, options: .mappedIfSafe) : nil
+        let current = try Self.readIfPresent(url)
         guard current == persistedData else { throw LibraryError.changed }
         var proposed = snapshot
         proposed.version = 3

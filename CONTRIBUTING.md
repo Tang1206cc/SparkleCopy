@@ -11,6 +11,7 @@ Use full Xcode on macOS. Run `swift test` from the root. If you add a Swift file
 To check that the app compiles without a developer certificate:
 
 ```sh
+bash scripts/prepare-framework.sh
 xcodebuild -project SparkleCopy.xcodeproj -scheme SparkleCopy \
   -configuration Release -destination 'generic/platform=macOS' \
   -derivedDataPath output/Build CODE_SIGNING_ALLOWED=NO build
@@ -19,9 +20,9 @@ xcodebuild -project SparkleCopy.xcodeproj -scheme SparkleCopy \
 For runtime checks, build the signed app as described in the [README](README.md). These entry points exercise the native app with sample data:
 
 ```sh
-output/SparkleCopy.app/Contents/MacOS/SparkleCopy --self-test
-output/SparkleCopy.app/Contents/MacOS/SparkleCopy --audit-checks
-output/SparkleCopy.app/Contents/MacOS/SparkleCopy --preview
+output/dev/SparkleCopy.app/Contents/MacOS/SparkleCopy --self-test
+output/dev/SparkleCopy.app/Contents/MacOS/SparkleCopy --audit-checks
+output/dev/SparkleCopy.app/Contents/MacOS/SparkleCopy --preview
 ```
 
 The self-test uses a named pasteboard. The audit exercises storage, clipboard representation and window behavior with temporary data. Preview opens the real interface with an in-memory library. Close the preview normally when finished.

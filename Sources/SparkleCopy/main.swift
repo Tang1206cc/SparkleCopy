@@ -67,6 +67,7 @@ final class ClipboardPanel: NSPanel {
         model.onLayoutChanged = { [weak self] in self?.savePanelPositions(); self?.positionPanel() }
         model.onMenuBarChanged = { [weak self] in self?.updateStatusItem() }
         registerShortcut(); showMain()
+        if !model.preview && !model.testing { model.updates.start() }
     }
     func updateStatusItem() {
         guard model.state.preferences.showMenuBar else {
@@ -340,14 +341,13 @@ final class ClipboardPanel: NSPanel {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showMain(); return true }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let form = model.feedback
-        guard !form.isBusy, model.dataTransferPhase != .processing else { return .terminateCancel }
-        guard form.hasUnsentContent else { return .terminateNow }
-        let alert = NSAlert()
-        alert.messageText = FeedbackText.discardOnQuit.text
-        alert.addButton(withTitle: L("取消"))
-        alert.addButton(withTitle: L("退出 SparkleCopy")).hasDestructiveAction = true
-        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+        guard !model.dataTransferBusy, mainWindow?.attachedSheet == nil,
+              quickPanel?.attachedSheet == nil else {
+            (quickPanel?.attachedSheet ?? mainWindow?.attachedSheet)?.makeKeyAndOrderFront(nil)
+            return .terminateCancel
+        }
+        model.flush()
+        return .terminateNow
     }
     func applicationWillTerminate(_ notification: Notification) {
         rememberVisiblePanel(); savePanelPositions()

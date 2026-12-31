@@ -5,7 +5,7 @@ import CopyCore
 #endif
 
 enum Page: String, CaseIterable {
-    case history = "剪贴板", phrases = "快捷用语", favorites = "收藏", settings = "软件设置", language = "语言", about = "关于"
+    case history = "剪贴板", phrases = "快捷用语", favorites = "收藏", settings = "软件设置", language = "语言", updates = "版本管理", about = "关于"
     var symbol: String {
         switch self {
         case .history: "clipboard"
@@ -13,6 +13,7 @@ enum Page: String, CaseIterable {
         case .favorites: "star"
         case .settings: "slider.horizontal.3"
         case .language: "globe"
+        case .updates: "arrow.clockwise.circle"
         case .about: "sparkles"
         }
     }
@@ -20,7 +21,6 @@ enum Page: String, CaseIterable {
 
 struct RootView: View {
     @ObservedObject var model: AppModel
-    @State private var showsFeedback = false
     @Namespace private var navNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -32,25 +32,20 @@ struct RootView: View {
                 switch model.mainPage {
                 case .settings: SettingsView(model: model).id(model.displayLanguage)
                 case .language: LanguageView(model: model)
+                case .updates: UpdatesView(updates: model.updates)
                 case .about: AboutView()
                 default: LibraryView(model: model, page: model.mainPage)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             HairlineDivider()
-            Footer(model: model, openFeedback: {
-                model.feedback.prepare(language: model.displayLanguage)
-                showsFeedback = true
-            })
+            Footer(model: model)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(PaperPalette.surface)
         .tint(PaperPalette.accent)
         .environment(\.locale, Locale(identifier: model.displayLanguage))
         .onExitCommand { NSApp.keyWindow?.orderOut(nil) }
-        .sheet(isPresented: $showsFeedback, onDismiss: model.feedback.didDismiss) {
-            FeedbackSheet(form: model.feedback)
-        }
         .alert("SparkleCopy", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button(L("好"), role: .cancel) { model.message = nil }
         } message: { Text(model.message ?? "") }
@@ -78,6 +73,7 @@ struct RootView: View {
                 HStack(spacing: 4) {
                     tool(.settings, showsTitle: model.displayLanguage.hasPrefix("zh"))
                     tool(.language)
+                    tool(.updates)
                     tool(.about)
                 }
             }
@@ -152,7 +148,6 @@ struct RootView: View {
 
 struct Footer: View {
     @ObservedObject var model: AppModel
-    let openFeedback: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -222,23 +217,16 @@ struct Footer: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.94)))
             }
 
-            Button { if let url = AppModel.legalLink { NSWorkspace.shared.open(url) } } label: {
+            Button { model.legal.show(model) } label: {
                 if shortLegal { Image(systemName: "checkmark.shield") }
                 else { Label(L("隐私政策&服务条款&许可证"), systemImage: "checkmark.shield").fixedSize() }
             }
             .font(.system(size: 10.5))
             .buttonStyle(DocumentLinkStyle())
-            .disabled(AppModel.legalLink == nil)
             .accessibilityLabel(L("隐私政策&服务条款&许可证"))
-            .help(L(AppModel.legalLink == nil ? "链接待发布" : "隐私政策&服务条款&许可证"))
+            .help(L("隐私政策&服务条款&许可证"))
 
-            Button(action: openFeedback) {
-                Label(L("问题反馈"), systemImage: "ellipsis.bubble")
-                    .font(.system(size: 10.5, weight: .medium))
-            }
-            .buttonStyle(PaperButton(quiet: true, height: 22, padding: 7, radius: 6))
-
-            Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–")
+            Text(verbatim: Distribution.version)
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(PaperPalette.tertiary)
                 .fixedSize()

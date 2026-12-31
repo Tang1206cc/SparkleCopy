@@ -1,6 +1,6 @@
 # SparkleCopy
 
-[English](README.md) · [官网与下载](https://sparkleai.top/zh-Hans/products/sparklecopy/) · [Apache License 2.0](LICENSE)
+[English](README.md) · [下载最新版本](https://github.com/Tang1206cc/SparkleCopy/releases/latest) · [Apache License 2.0](LICENSE)
 
 SparkleCopy 是 **SparkleAI** 为 macOS 15 及以上系统开发的原生剪贴板工具。刚刚被覆盖的一段话、反复使用的回复、稍后要粘贴的图片，都可以从菜单栏或快捷键呼出。资料库保存在当前 Mac。
 
@@ -12,7 +12,7 @@ SparkleCopy 是 **SparkleAI** 为 macOS 15 及以上系统开发的原生剪贴�
 2. 到其他应用拷贝一段文字、一个链接、一张图片或一个文件。按 **⇧⌘V**，也可以从菜单栏打开 SparkleCopy。输入关键词查找内容或来源，或按类型筛选。
 3. 拷贝需要的条目，回到目标应用按 **⌘V** 粘贴。在富文本上打开右键菜单，还可以选择拷贝为纯文本、去除换行或去除空格。
 
-[官方产品页](https://sparkleai.top/zh-Hans/products/sparklecopy/)提供 Mac App Store 下载入口。官方商店版在中国大陆以外地区发行，商店上架版本可能与此处的源码版本不同。仓库源码的版本号和构建号见 [Info.plist](Resources/Info.plist)。
+**安装**　从 [GitHub Releases](https://github.com/Tang1206cc/SparkleCopy/releases/latest) 下载通用版 DMG，打开后将 SparkleCopy 拖入「应用程序」。正式版经 Developer ID 签名和 Apple 公证，支持 Apple 芯片与 Intel。原 Mac App Store 用户请先阅读[换版指南](docs/MIGRATION.md)。
 
 ## 资料整理与取用
 
@@ -32,7 +32,7 @@ SparkleCopy 是 **SparkleAI** 为 macOS 15 及以上系统开发的原生剪贴�
 - **敏感内容。** 带有保密、临时或自动生成标记的剪贴板条目会被跳过。来源应用可能没有标记敏感文字，拷贝这类内容前可以暂停记录。
 - **文件与导出。** 文件引用通过安全作用域书签访问。导出的 JSON 可能包含可读文字、文件路径和图片数据，原始文件及其访问授权留在原处。请将导出文件保存在只有预期读者能访问的位置。
 - **快捷键权限。** 普通组合键可直接使用。选用“双击 Command”或“双击 Option”时，应用需要“输入监控”权限才能在其他应用处于前台时识别修饰键连击。
-- **网络。** 记录、搜索、拷贝均可离线使用。主动开始反馈验证时才会联网取题，提交时会发送填写的内容、手动选择的附件及自选环境信息。[隐私政策与产品条款](https://sparkleai.top/zh-Hans/legal/sparklecopy/)
+- **网络与更新。** 记录、搜索和拷贝均可离线使用。「版本管理」默认启动时通过 Sparkle 向 GitHub 检查更新，可关闭或手动检查。下载与安装由你决定。更新请求不会发送剪贴板和资料库内容。隐私政策、服务条款和许可证可在主窗口底部离线阅读。
 
 界面跟随系统明暗外观，支持包括简体中文、繁体中文、英语在内的 12 种语言。
 
@@ -49,23 +49,18 @@ Swift Package Manager 用于构建可执行程序和运行单元测试，共享�
 
 ## 从源码构建
 
-在 Mac 上安装并选中完整 Xcode，在仓库根目录运行单元测试。此步骤无需额外下载 Swift 软件包或配置签名身份。
+安装完整 Xcode 并选为当前开发者目录。SwiftPM 首次运行会下载锁定的 Sparkle 依赖。测试不需要签名，开发应用包需要有效的 Apple Development 签名身份。若有多个身份，请设置 SPARKLECOPY_SIGN_IDENTITY 为选定证书的 SHA-1。
 
 ```sh
 swift test
+python3 -B scripts/build.py output/dev
+output/dev/SparkleCopy.app/Contents/MacOS/SparkleCopy --self-test
+open output/dev/SparkleCopy.app --args --preview
 ```
 
-构建已签名的通用应用包需要有效的 **Apple Development** 签名身份。钥匙串里只有一个有效身份时，脚本会自动选择；有多个时，可通过 `SPARKLECOPY_SIGN_IDENTITY` 指定。开发构建已在 Xcode 27.1 验证。
+请选择未使用的输出目录。开发版和预览版不会连接正式更新源。参阅[贡献指南](CONTRIBUTING.md)和[发版流程](docs/RELEASING.md)。
 
-```sh
-zsh scripts/build-app-store.sh
-output/SparkleCopy.app/Contents/MacOS/SparkleCopy --self-test
-open output/SparkleCopy.app
-```
-
-如需使用示例资料只读预览，可将最后一行替换为 `output/SparkleCopy.app/Contents/MacOS/SparkleCopy --preview`。未签名编译和原生回归检查的命令见[贡献指南](CONTRIBUTING.md)。
-
-## 许可证与反馈
+## 许可证与支持
 
 仓库内的原创源码、文档及美术素材采用 [Apache License 2.0](LICENSE)，署名见 [NOTICE](NOTICE)。SparkleAI、SparkleCopy 的名称和标识适用许可证中的商标条款。
 

@@ -87,6 +87,16 @@ enum UIAuditChecks {
                         let model = AppModel(preview: true)
                         model.state.preferences.language = language; model.state.preferences.shortcut = "doubleCommand"
                         model.mainPage = page; Localization.language = language
+                        if language == "en" && page == .history {
+                            for index in model.state.clips.indices {
+                                model.state.clips[index].source = "Preview"
+                                if model.state.clips[index].kind == .text {
+                                    let title = model.state.clips[index].favorite ? "Project notes" : "Ideas for the next release"
+                                    model.state.clips[index].title = title
+                                    model.state.clips[index].text = title
+                                }
+                            }
+                        }
                         try snapshot(RootView(model: model), size: size, appearance: appearance,
                                      name: "main-\(language)-\(dark ? "dark" : "light")-\(Int(size.width))-\(page.symbol).png")
                     }
@@ -97,6 +107,8 @@ enum UIAuditChecks {
                 localized.state.preferences.language = language; localized.state.preferences.shortcut = "doubleCommand"
                 localized.modifierAccess = false; localized.clipboardAccess = .denied
                 localized.mainPage = .settings; Localization.language = language
+                try snapshot(LegalView(model: localized), size: NSSize(width: 510, height: 320), appearance: appearance,
+                             name: "legal-\(language)-\(dark ? "dark" : "light").png")
                 try snapshot(RootView(model: localized), size: NSSize(width: 800, height: 1100), appearance: appearance,
                              name: "settings-full-\(language)-\(dark ? "dark" : "light").png")
                 localized.mainPage = .language

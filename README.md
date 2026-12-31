@@ -1,6 +1,6 @@
 # SparkleCopy
 
-[简体中文](README.zh-CN.md) · [Official website and download](https://sparkleai.top/en/products/sparklecopy/) · [Apache License 2.0](LICENSE)
+[简体中文](README.zh-CN.md) · [Download the latest version](https://github.com/Tang1206cc/SparkleCopy/releases/latest) · [Apache License 2.0](LICENSE)
 
 SparkleCopy is a native clipboard manager for macOS 15 and later from **SparkleAI**. Find something you copied earlier, keep a favorite, or insert a saved reply without leaving your work for long. Your library stays on your Mac.
 
@@ -12,7 +12,7 @@ SparkleCopy is a native clipboard manager for macOS 15 and later from **SparkleA
 2. Copy text, a link, an image or a file in another app. Press **⇧⌘V** or open SparkleCopy from the menu bar. Search by content or source, or filter by type.
 3. Copy the result, return to your destination and press **⌘V**. For formatted text, the context menu also offers plain text, removal of line breaks, and removal of spaces.
 
-The [product page](https://sparkleai.top/en/products/sparklecopy/) links to the Mac App Store. The official binary is distributed outside mainland China. The version on the store can differ from the source here. The source version and build number live in [Info.plist](Resources/Info.plist).
+**Install** the universal DMG from [GitHub Releases](https://github.com/Tang1206cc/SparkleCopy/releases/latest). Drag SparkleCopy to Applications. Official releases are Developer ID signed and notarized by Apple for Apple silicon and Intel. Moving from the Mac App Store? Read the [migration guide](docs/MIGRATION.md) first.
 
 ## Working with a library
 
@@ -32,7 +32,7 @@ The [product page](https://sparkleai.top/en/products/sparklecopy/) links to the 
 - **Sensitive content.** SparkleCopy skips items marked concealed, transient or automatically generated. Apps can copy sensitive text without a marker. Pause recording before copying material you want to keep out of history.
 - **Files and exports.** The app uses security-scoped bookmarks for file references. A JSON export can contain readable text, file paths and embedded image data. It carries neither original files nor their access permissions. Store it where only its intended readers have access.
 - **Shortcuts.** Standard key combinations work without Input Monitoring. The optional double-tap Command or Option shortcut uses that permission to recognize modifier taps while another app is active.
-- **Networking.** Recording, search and copy work offline. The optional feedback form contacts SparkleAI when you start verification and sends your report, chosen attachments and optional environment details when you submit it. [Privacy and product terms](https://sparkleai.top/en/legal/sparklecopy/)
+- **Network and updates.** Capture, search and copy work offline. By default Sparkle checks GitHub on launch. Turn this off or check manually in Updates. You decide when to download and install. No clipboard or library contents are sent. Read the privacy policy, terms and licenses offline from the main window footer.
 
 The interface follows the system appearance and supports 12 languages, including English, Simplified Chinese and Traditional Chinese.
 
@@ -49,21 +49,16 @@ Swift Package Manager builds the executable and unit tests. The shared Xcode pro
 
 ## Build and run
 
-On a Mac with full Xcode installed and selected, run the unit tests from the repository root. No external Swift package or signing identity is required for this step.
+Select a full Xcode installation. SwiftPM downloads the pinned Sparkle dependency on first use. Tests need no certificate. A development app requires an Apple Development signing identity. If several are available, set SPARKLECOPY_SIGN_IDENTITY to the certificate SHA-1.
 
 ```sh
 swift test
+python3 -B scripts/build.py output/dev
+output/dev/SparkleCopy.app/Contents/MacOS/SparkleCopy --self-test
+open output/dev/SparkleCopy.app --args --preview
 ```
 
-To build the signed universal app, use a valid **Apple Development** signing identity in your login keychain. The script selects it automatically when exactly one is available. Set `SPARKLECOPY_SIGN_IDENTITY` to your chosen identity if you have several. The development build has been tested with Xcode 27.1.
-
-```sh
-zsh scripts/build-app-store.sh
-output/SparkleCopy.app/Contents/MacOS/SparkleCopy --self-test
-open output/SparkleCopy.app
-```
-
-For a read-only tour with sample content, run `output/SparkleCopy.app/Contents/MacOS/SparkleCopy --preview` in place of the last command. See [Contributing](CONTRIBUTING.md) for the unsigned build and native regression checks.
+Choose a new output directory. Development and preview builds leave the production updater off. See [Contributing](CONTRIBUTING.md) and [Releasing](docs/RELEASING.md).
 
 ## License and support
 

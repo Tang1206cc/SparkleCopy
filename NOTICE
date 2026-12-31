@@ -3,3 +3,7 @@ Copyright 2026 Sparkle
 
 SparkleCopy is a SparkleAI project. The project's original source code,
 documentation and artwork are licensed under the Apache License, Version 2.0.
+
+Update interface adapted from SparkleScroll, Copyright 2026 Sparkle,
+under Apache License 2.0. Sparkle.framework and its dependencies retain
+their own licenses, reproduced in Sparkle-LICENSE in the app resources.

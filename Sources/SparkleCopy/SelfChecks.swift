@@ -14,7 +14,7 @@ enum SelfChecks {
         let plain = NSPasteboardItem(); plain.setString("你好 SparkleCopy", forType: .string)
         let text = try AppModel.capture([plain], source: "SelfCheck")!
         try check(text.kind == .text && text.text == "你好 SparkleCopy", "Text capture")
-        let link = NSPasteboardItem(); link.setString("https://sparkleai.top", forType: .string)
+        let link = NSPasteboardItem(); link.setString("https://github.com/Tang1206cc/SparkleCopy", forType: .string)
         try check(try AppModel.capture([link], source: "SelfCheck")?.kind == .link, "Link classification")
         for (input, expected) in [
             ("https://example.com/notes followed by an annotation", ClipKind.text),
@@ -86,7 +86,7 @@ enum SelfChecks {
                   "Original copy preserves a separate text item alongside a native file reference")
         writer.flush()
         for language in Localization.supportedLanguages {
-            try check(AppModel.legalLink(for: language)?.absoluteString == "https://sparkleai.top/\(language)/legal/sparklecopy/", "Legal policy in \(language)")
+            try check(Distribution.isComplete(language), "Offline policy and updates in \(language)")
         }
         Localization.language = "en"; try check(L("快捷用语") == "Snippets", "English translation")
         Localization.language = "zh-Hant"; try check(L("快捷用语") == "快捷用語", "Traditional Chinese translation")

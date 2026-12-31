@@ -2,6 +2,14 @@ import XCTest
 @testable import CopyCore
 
 final class AuditRegressionTests: XCTestCase {
+    func testUnreadableLocationIsNotAnEmptyLibrary() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("not a folder".utf8).write(to: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertThrowsError(try LibraryStore(url: root.appendingPathComponent("library.json")))
+        XCTAssertEqual(try Data(contentsOf: root), Data("not a folder".utf8))
+    }
+
     func testRolling200ContinuesRecordingAndKeepsProtectedContent() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("SparkleCopy-rolling-\(UUID())/library.json")
         let store = try LibraryStore(url: url)
