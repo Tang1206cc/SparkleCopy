@@ -7,7 +7,7 @@
 | libxml2 | The HTML-to-text reader in `AppModel.swift` calls the macOS system library through its SDK module. | The repository contains no libxml2 source, headers or library binary. Upstream publishes its [copyright and permission notices](https://github.com/GNOME/libxml2/blob/master/Copyright). |
 | Application icon | Sparkle's clipboard-and-star artwork. [The drawing script](../scripts/make-icon.swift) produces the iconset used to build AppIcon.icns. | Project artwork. |
 | [Sparkle 2.11.2](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.2) | Sandboxed update checks, signature verification and installation. | [Upstream license and bundled notices](../Sources/SparkleCopy/DistributionResources/Sparkle-LICENSE) are included with the app. |
-| README illustrations | Localized product views composed from SparkleCopy’s own interface using synthetic library entries and a generated abstract image. | English and Chinese images are checked into the repository for offline viewing. |
+| README illustrations | Localized product views composed from SparkleCopy’s own interface using synthetic library entries and the app icon. | English and Chinese images are checked into the repository for offline viewing. |
 
 [Package.swift](../Package.swift) declares the app, its local core target and the tests. SwiftPM pins Sparkle. The Xcode build uses the same upstream archive, checks the SHA-256 before extraction and embeds Sparkle.framework. The update panel adapts [SparkleScroll](https://github.com/Tang1206cc/SparkleScroll) by Sparkle under Apache-2.0. List the actual linked libraries of a local build with:
 

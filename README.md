@@ -4,7 +4,7 @@
 
 SparkleCopy is a native clipboard manager for macOS 15 and later from **SparkleAI**. Find something you copied earlier, keep a favorite, or insert a saved reply without leaving your work for long. Your library stays on your Mac.
 
-![SparkleCopy’s English library filtering clipboard history by type, with the selected text in the preview pane](docs/images/library-en.webp)
+![Clipboard history with the new sidebar, type filters and a preview of meeting notes](docs/images/library-en.webp)
 
 ## From copy to paste
 
@@ -24,13 +24,15 @@ SparkleCopy is a native clipboard manager for macOS 15 and later from **SparkleA
 | Bring up a smaller window | Choose a vertical or horizontal floating panel. Each remembers its position. Press Esc to dismiss it or enable closing after a copy. |
 | Move a collection to another Mac | Export a JSON archive from Settings, then import it on the other Mac. Import merges entries and groups while preserving existing items and preferences. Re-select files when macOS needs fresh permission. |
 
-![The vertical panel in light appearance and horizontal panel in dark appearance, both showing the same clipboard library](docs/images/panels-en.webp)
+Use ↑ and ↓ to select items in either panel. When the horizontal cards have focus, ← and → also work. Press Return to copy the selected item.
+
+![The vertical panel showing clipboard history in light mode and the horizontal panel showing snippets in dark mode](docs/images/panels-en.webp)
 
 ## Data and permissions
 
-**Development build.** Starting or resuming capture waits for the next copy. In the published 1.3.0 build, replace sensitive clipboard contents with harmless text before resuming. Capture is periodic, so rapid changes may leave only the latest copy. If a write fails, check the status before relying on history.
+**Recording in 1.4.0.** When you start or resume recording, SparkleCopy waits for the next copy. If you still use 1.3.0, replace sensitive clipboard contents with harmless text before resuming. Capture is periodic, so rapid changes may leave only the latest copy. If a write fails, check the recording status.
 
-The development build previews import counts and highlights conflicting versions. Keep the local version by default or save both. Check the retention estimate and favorite restored entries you want to keep before adding new history. Copying from SparkleCopy does not extend their lifetime. In the horizontal panel, Up and Down still select items. Left and Right also work when the cards have focus.
+**Importing a library.** Review new items, duplicates, conflicts and estimated cleanup before importing. For conflicts, keep the local version by default or save both. Mark restored items as favorites before copying new content if you want to keep them. Copying an item from SparkleCopy does not extend its retention period.
 
 - **Local storage.** The app saves its library in its sandbox, under `Application Support/SparkleCopy/library.json`. Ordinary history defaults to 200 items and 30 days. Favorites and snippets are retained separately from those limits.
 - **Sensitive content.** SparkleCopy skips items marked concealed, transient or automatically generated. Apps can copy sensitive text without a marker. Pause recording before copying material you want to keep out of history.
