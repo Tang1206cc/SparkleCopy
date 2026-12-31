@@ -28,6 +28,10 @@ SparkleCopy is a native clipboard manager for macOS 15 and later from **SparkleA
 
 ## Data and permissions
 
+**Development build.** Starting or resuming capture waits for the next copy. In the published 1.3.0 build, replace sensitive clipboard contents with harmless text before resuming. Capture is periodic, so rapid changes may leave only the latest copy. If a write fails, check the status before relying on history.
+
+The development build previews import counts and highlights conflicting versions. Keep the local version by default or save both. Check the retention estimate and favorite restored entries you want to keep before adding new history. Copying from SparkleCopy does not extend their lifetime. In the horizontal panel, Up and Down still select items. Left and Right also work when the cards have focus.
+
 - **Local storage.** The app saves its library in its sandbox, under `Application Support/SparkleCopy/library.json`. Ordinary history defaults to 200 items and 30 days. Favorites and snippets are retained separately from those limits.
 - **Sensitive content.** SparkleCopy skips items marked concealed, transient or automatically generated. Apps can copy sensitive text without a marker. Pause recording before copying material you want to keep out of history.
 - **Files and exports.** The app uses security-scoped bookmarks for file references. A JSON export can contain readable text, file paths and embedded image data. It carries neither original files nor their access permissions. Store it where only its intended readers have access.

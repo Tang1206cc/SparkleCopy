@@ -57,6 +57,8 @@ final class ClipboardPanel: NSPanel {
     var localModifierMonitor: Any?
     var globalModifierMonitor: Any?
     var doubleTap = ModifierDoubleTap()
+    private var quitAlert: NSAlert?
+    private var quitTimer: Timer?
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         if model.testing && ProcessInfo.processInfo.arguments.contains("--ui-test-dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
@@ -346,13 +348,38 @@ final class ClipboardPanel: NSPanel {
             (quickPanel?.attachedSheet ?? mainWindow?.attachedSheet)?.makeKeyAndOrderFront(nil)
             return .terminateCancel
         }
-        model.flush()
-        return .terminateNow
+        if model.waitingToQuit { return .terminateLater }
+        guard model.waitForWrites({ [weak self] saved in
+            self?.quitTimer?.invalidate()
+            self?.quitTimer = nil
+            if let sheet = self?.quitAlert?.window { sheet.sheetParent?.endSheet(sheet) }
+            self?.quitAlert = nil
+            sender.reply(toApplicationShouldTerminate: saved)
+        }) else { return .terminateNow }
+        let timer = Timer(timeInterval: 1.5, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.showQuitProgress() }
+        }
+        quitTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        return .terminateLater
+    }
+    private func showQuitProgress() {
+        guard model.waitingToQuit else { return }
+        guard let host = mainWindow, host.attachedSheet == nil else { model.cancelQuit(); return }
+        let alert = NSAlert()
+        quitAlert = alert
+        alert.messageText = L("正在保存，完成后将退出。")
+        alert.addButton(withTitle: L("取消退出"))
+        host.makeKeyAndOrderFront(nil)
+        alert.beginSheetModal(for: host) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.model.cancelQuit() }
+        }
     }
     func applicationWillTerminate(_ notification: Notification) {
         rememberVisiblePanel(); savePanelPositions()
         stopStatusMonitoring()
-        model.flush(); model.restoreTestClipboard()
+        model.restoreTestClipboard()
         if let hotkey { UnregisterEventHotKey(hotkey) }; if let handler { RemoveEventHandler(handler) }
         if let localModifierMonitor { NSEvent.removeMonitor(localModifierMonitor) }; if let globalModifierMonitor { NSEvent.removeMonitor(globalModifierMonitor) }
     }

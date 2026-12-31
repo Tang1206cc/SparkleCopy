@@ -13,16 +13,16 @@ import libxml2
 private final class StorageWorker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.sparklecopy.storage", qos: .userInitiated)
     private var store: LibraryStore?
-    func load(_ url: URL, seed: LibrarySnapshot? = nil, completion: @escaping (Result<LibrarySnapshot, Error>) -> Void) {
+    func load(_ url: URL, seed: LibrarySnapshot? = nil, completion: @escaping (Result<(LibrarySnapshot, Int), Error>) -> Void) {
         queue.async {
-            do { let store = try LibraryStore(url: url); if let seed { try store.transaction { $0 = seed } }; self.store = store; completion(.success(store.snapshot)) }
+            do { let store = try LibraryStore(url: url); if let seed { try store.transaction { $0 = seed } }; self.store = store; completion(.success((store.snapshot, store.storedBytes))) }
             catch { completion(.failure(error)) }
         }
     }
-    func edit(_ action: @escaping (LibraryStore) throws -> Void, completion: @escaping (Result<LibrarySnapshot, Error>) -> Void) {
+    func edit(_ action: @escaping (LibraryStore) throws -> Void, completion: @escaping (Result<(LibrarySnapshot, Int), Error>) -> Void) {
         queue.async {
             guard let store = self.store else { return }
-            do { try action(store); completion(.success(store.snapshot)) }
+            do { try action(store); completion(.success((store.snapshot, store.storedBytes))) }
             catch { completion(.failure(error)) }
         }
     }
@@ -48,7 +48,9 @@ enum ClipboardAccess { case allowed, denied, pending }
 @MainActor final class AppModel: ObservableObject {
     lazy var updates = UpdateModel()
     let legal = LegalWindow()
-    @Published var state = LibrarySnapshot()
+    private(set) var revision: UInt64 = 0
+    @Published var state = LibrarySnapshot() { didSet { revision &+= 1 } }
+    private(set) var libraryBytes = 0
     enum DataTransferPhase { case idle, choosing, processing }
     @Published var dataTransferPhase: DataTransferPhase = .idle
     var dataTransferBusy: Bool { dataTransferPhase != .idle }
@@ -83,6 +85,19 @@ enum ClipboardAccess { case allowed, denied, pending }
     // A pause is a privacy boundary, even while the durable preference is queued.
     @Published private var requestedRecording: Bool?
     private var recordingRequest = UUID()
+    private var latestCapture = UUID()
+    private var captureSession = Progress(totalUnitCount: 1)
+    private var pendingCaptureBytes = 0
+    private func invalidateCaptures() {
+        captureSession.cancel()
+        captureSession = Progress(totalUnitCount: 1)
+        latestCapture = UUID()
+    }
+    private var requestAccessOnNextCopy = false
+    private let pauseDefaults: UserDefaults?
+    private static let pauseKey = "recordingPausePending"
+    @Published private(set) var pausePending = false
+    @Published private(set) var unsavedCapture = false
     var isRecording: Bool { requestedRecording ?? state.preferences.recording }
     @Published var clipboardAccess = ClipboardAccess.pending
     @Published var shortcutFailed = false
@@ -96,6 +111,21 @@ enum ClipboardAccess { case allowed, denied, pending }
     var onLayoutChanged: (() -> Void)?
     var onCopy: (() -> Void)?
     private let storage = StorageWorker()
+    private var pendingWrites = 0
+    private var finishQuit: ((Bool) -> Void)?
+    var waitingToQuit: Bool { finishQuit != nil }
+
+    // AppKit keeps processing events while writes finish. No blocking sync on quit.
+    func waitForWrites(_ reply: @escaping (Bool) -> Void) -> Bool {
+        guard pendingWrites > 0 else { return false }
+        finishQuit = reply
+        return true
+    }
+    func cancelQuit() {
+        let reply = finishQuit
+        finishQuit = nil
+        reply?(false)
+    }
     private lazy var recordingSound: NSSound? = {
         let sound = NSSound(named: NSSound.Name("Glass"))
         sound?.volume = 0.3
@@ -105,6 +135,7 @@ enum ClipboardAccess { case allowed, denied, pending }
     private var lastAccessRefresh = Date.distantPast
     private var lastChangeCount = NSPasteboard.general.changeCount
     private let imageCache = NSCache<NSString, ClipImagePreview>()
+    private let thumbnailQueue = DispatchQueue(label: "com.sparklecopy.thumbnails", qos: .userInitiated)
     private var readableTextCache: [String: String] = [:]
     private let observesSystemClipboard: Bool
     let preview: Bool
@@ -113,8 +144,14 @@ enum ClipboardAccess { case allowed, denied, pending }
     private var lastOwnWriteCount: Int?
     private var ownWriteCounts: [NSPasteboard.Name: Int] = [:]
     init(preview: Bool = false, testing: Bool = false, testLibraryURL: URL? = nil,
-         modifierAccessCheck: @escaping () -> Bool = { CGPreflightListenEventAccess() }) {
+         pauseDefaults: UserDefaults? = nil, modifierAccessCheck: @escaping () -> Bool = { CGPreflightListenEventAccess() }) {
         self.preview = preview; self.testing = testing
+        self.pauseDefaults = testing || preview ? pauseDefaults : .standard
+        // Independent of library.json so even a failed write stays paused on relaunch.
+        if self.pauseDefaults?.bool(forKey: Self.pauseKey) == true {
+            requestedRecording = false
+            pausePending = true
+        }
         observesSystemClipboard = !testing || ProcessInfo.processInfo.arguments.contains("--ui-test")
         // Isolated UI checks can display the unapproved state without changing TCC.
         let simulateMissingAccess = testing && ProcessInfo.processInfo.arguments.contains("--ui-test-no-input-monitoring")
@@ -138,7 +175,8 @@ enum ClipboardAccess { case allowed, denied, pending }
             DispatchQueue.main.async {
                 guard let self else { return }
                 switch result {
-                case .success(let state):
+                case .success(let (state, bytes)):
+                    self.libraryBytes = bytes
                     Localization.language = state.preferences.language
                     self.state = self.restoringReadableText(state); self.ready = true; self.onShortcutChanged?(); self.onMenuBarChanged?()
                     self.offerModifierPermissionIfNeeded()
@@ -152,13 +190,31 @@ enum ClipboardAccess { case allowed, denied, pending }
         }
         timer?.tolerance = 0.2
     }
-    func edit(recordedClipboard: Bool = false, willPublish: ((LibrarySnapshot) -> Void)? = nil, completion: ((Bool) -> Void)? = nil, _ action: @escaping (LibraryStore) throws -> Void) {
-        guard !preview, ready else { completion?(false); return }
+    // terminateLater enters AppKit's modal loop. A quit initiated on the main
+    // dispatch queue can block that queue until reply(), so schedule completion
+    // directly on the run loop in both normal and modal modes, in write order.
+    nonisolated private static func publishWrite(_ publish: @escaping @MainActor () -> Void) {
+        RunLoop.main.perform(inModes: [.common, .modalPanel]) {
+            MainActor.assumeIsolated { publish() }
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+    func edit(recordedClipboard: Bool = false, onFailure: ((Error) -> Void)? = nil, willPublish: ((LibrarySnapshot) -> Void)? = nil, completion: ((Bool) -> Void)? = nil, _ action: @escaping (LibraryStore) throws -> Void) {
+        guard !preview, ready, !waitingToQuit else { completion?(false); return }
+        pendingWrites += 1
         storage.edit(action) { [weak self] result in
-            DispatchQueue.main.async {
+            Self.publishWrite {
                 guard let self else { return }
+                defer {
+                    self.pendingWrites -= 1
+                    if self.pendingWrites == 0, let reply = self.finishQuit {
+                        self.finishQuit = nil
+                        reply(true)
+                    }
+                }
                 switch result {
-                case .success(let updated):
+                case .success(let (updated, bytes)):
+                    self.libraryBytes = bytes
                     let changed = self.state.preferences.shortcut != updated.preferences.shortcut || self.state.preferences.language != updated.preferences.language
                     let menuBarChanged = self.state.preferences.showMenuBar != updated.preferences.showMenuBar
                     let layoutChanged = self.state.preferences.horizontal != updated.preferences.horizontal
@@ -174,7 +230,10 @@ enum ClipboardAccess { case allowed, denied, pending }
                         if self.testing { print("QA_RECORDING_SOUND played=\(played)"); fflush(stdout) }
                     }
                     completion?(true)
-                case .failure(let error): self.message = L(error.localizedDescription); completion?(false)
+                case .failure(let error):
+                    if !(error is CancellationError) { self.cancelQuit() }
+                    if let onFailure { onFailure(error) } else { self.message = L(error.localizedDescription) }
+                    completion?(false)
                 }
             }
         }
@@ -188,7 +247,9 @@ enum ClipboardAccess { case allowed, denied, pending }
         pb.clearContents(); if !output.isEmpty { pb.writeObjects(output) }
     }
     var recordingStatus: String {
+        if pausePending { return "已暂停，设置未保存" }
         guard isRecording else { return "记录已暂停" }
+        if unsavedCapture { return "上一条未保存" }
         if #available(macOS 15.4, *), NSPasteboard.general.accessBehavior != .alwaysAllow { return "等待剪贴板授权" }
         return "正在记录"
     }
@@ -236,39 +297,66 @@ enum ClipboardAccess { case allowed, denied, pending }
         if #available(macOS 15.4, *) {
             let behavior = NSPasteboard.general.accessBehavior
             let current: ClipboardAccess = behavior == .alwaysAllow ? .allowed : behavior == .alwaysDeny ? .denied : .pending
-            if clipboardAccess != current { clipboardAccess = current }
+            if clipboardAccess != current {
+                if observesSystemClipboard, clipboardAccess == .allowed, current != .allowed { invalidateCaptures() }
+                clipboardAccess = current
+            }
         }
     }
     func preference(_ change: @escaping (inout Preferences) -> Void) {
-        edit { store in try store.transaction { state in change(&state.preferences) } }
+        edit { try $0.updatePreferences(change) }
     }
     func setRecording(_ enabled: Bool) {
         setRecording(enabled, pasteboard: .general)
     }
     func setRecording(_ enabled: Bool, pasteboard: NSPasteboard) {
-        guard !preview, ready else { return }
+        guard !preview, ready, !waitingToQuit else { return }
+        invalidateCaptures()
         let request = UUID(); recordingRequest = request
         // Enabling waits for durable consent; disabling stops reads immediately.
         requestedRecording = false
+        requestAccessOnNextCopy = false
+        unsavedCapture = false
         lastChangeCount = pasteboard.changeCount
+        if !enabled { pauseDefaults?.set(true, forKey: Self.pauseKey) }
         edit(completion: { saved in
             guard self.recordingRequest == request else { return }
+            if saved {
+                self.pauseDefaults?.removeObject(forKey: Self.pauseKey)
+                self.pausePending = false
+            } else if !enabled { self.pausePending = true }
             self.requestedRecording = saved ? nil : false
-            if saved && enabled { self.poll(userInitiated: true, pasteboard: pasteboard) }
-        }) { store in try store.transaction { $0.preferences.recording = enabled } }
+            if saved && enabled {
+                // A pending permission prompt belongs to the next NEW copy.
+                // Never force-read content left on the board during a pause.
+                self.requestAccessOnNextCopy = true
+                self.poll(pasteboard: pasteboard)
+            }
+        }) { try $0.setRecording(enabled) }
     }
     func poll(userInitiated: Bool = false, pasteboard: NSPasteboard = .general) {
-        guard !preview, ready, isRecording || userInitiated,
+        guard !preview, ready, !waitingToQuit, isRecording || userInitiated,
               observesSystemClipboard || pasteboard.name != .general else { return }
         let pb = pasteboard
         if #available(macOS 15.4, *) {
             let denied = pb.accessBehavior == .alwaysDeny
-            if permissionDenied != denied { permissionDenied = denied }
-            if permissionDenied { return }
-            // Avoid repeated privacy prompts while the user has not chosen to allow access.
-            if !userInitiated && pb.accessBehavior != .alwaysAllow { return }
+            if permissionDenied != denied {
+                permissionDenied = denied
+                if denied { invalidateCaptures() }
+            }
+            if denied {
+                requestAccessOnNextCopy = false
+                lastChangeCount = pb.changeCount
+                return
+            }
+            if !userInitiated && !requestAccessOnNextCopy && pb.accessBehavior != .alwaysAllow {
+                if clipboardAccess == .allowed { invalidateCaptures() }
+                lastChangeCount = pb.changeCount
+                return
+            }
         }
         guard userInitiated || pb.changeCount != lastChangeCount else { return }
+        requestAccessOnNextCopy = false
         lastChangeCount = pb.changeCount
         // NSURL writers carry sandbox extensions and cannot safely have an
         // extra representation appended. Track our writes without altering them.
@@ -276,6 +364,10 @@ enum ClipboardAccess { case allowed, denied, pending }
         guard let items = pb.pasteboardItems, !items.isEmpty else { return }
         let types = items.flatMap { $0.types.map(\.rawValue) }
         guard !ClipboardPrivacy.shouldIgnore(types) else { return }
+        let change = lastChangeCount
+        let epoch = recordingRequest
+        let event = UUID()
+        latestCapture = event
         let source = NSWorkspace.shared.frontmostApplication?.localizedName ?? "macOS"
         // Reading NSURL objects consumes the pasteboard's sandbox extensions;
         // reading file-URL strings alone does not provide persistent file access.
@@ -284,12 +376,63 @@ enum ClipboardAccess { case allowed, denied, pending }
         let activeScopes = fileURLs.filter { $0.startAccessingSecurityScopedResource() }
         defer { activeScopes.forEach { $0.stopAccessingSecurityScopedResource() } }
         do {
-            if let clip = try Self.capture(items, source: source) {
-                edit(recordedClipboard: true) { try $0.ingest(clip) }
+            if let input = try Self.captureInput(items, source: source) {
+                guard pb.changeCount == change, epoch == recordingRequest else { return }
+                saveCapture(input, board: pb, change: change, epoch: epoch, event: event)
             }
-        } catch { message = L(error.localizedDescription) }
+        } catch { unsavedCapture = true; message = L(error.localizedDescription) }
+    }
+    private func saveCapture(_ input: CaptureInput, board: NSPasteboard, change: Int, epoch: UUID, event: UUID, retry: Bool = true) {
+        let session = captureSession
+        guard pendingCaptureBytes + input.bytes <= LibraryStore.storageLimit else {
+            unsavedCapture = true
+            message = L("上一条未保存")
+            return
+        }
+        pendingCaptureBytes += input.bytes
+        edit(recordedClipboard: true, onFailure: { [weak self] error in
+            guard let self, self.recordingRequest == epoch, self.latestCapture == event else { return }
+            if error is CancellationError { return }
+            self.unsavedCapture = true
+            let recoverable: Bool
+            switch error {
+            // A retry is still subject to the original byte-for-byte check.
+            // Never rebase a capture onto a different database.
+            case LibraryError.changed, is CocoaError, is POSIXError: recoverable = true
+            default: recoverable = false
+            }
+            guard retry, recoverable, self.isRecording, board.changeCount == change else {
+                self.message = L(error.localizedDescription)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                guard let self, self.isRecording, self.recordingRequest == epoch,
+                      self.latestCapture == event, board.changeCount == change else { return }
+                if #available(macOS 15.4, *), board.accessBehavior != .alwaysAllow { return }
+                self.saveCapture(input, board: board, change: change, epoch: epoch, event: event, retry: false)
+            }
+        }, completion: { saved in
+            self.pendingCaptureBytes -= input.bytes
+            if saved, self.latestCapture == event, self.unsavedCapture { self.unsavedCapture = false }
+        }) { store in
+            guard !session.isCancelled, let clip = try Self.makeClip(input) else { throw CancellationError() }
+            try store.ingest(clip, cancelled: { session.isCancelled })
+        }
     }
     static func capture(_ items: [NSPasteboardItem], source: String) throws -> Clip? {
+        try captureInput(items, source: source).flatMap { try makeClip($0) }
+    }
+
+    private struct CaptureInput: Sendable {
+        let items: [[Representation]]
+        let files: [URL]
+        let bookmarks: [Data]
+        let source: String
+        let bytes: Int
+    }
+    // Copy native data and resolve sandbox grants on the pasteboard thread.
+    // Only immutable values cross to the serial conversion/storage worker.
+    private static func captureInput(_ items: [NSPasteboardItem], source: String) throws -> CaptureInput? {
         let supported: [NSPasteboard.PasteboardType] = [.string, .rtf, .html, .png, .tiff, .fileURL, .URL]
         var total = 0
         let representations: [[Representation]] = try items.compactMap { item in
@@ -298,32 +441,48 @@ enum ClipboardAccess { case allowed, denied, pending }
                 // alongside it. Normalize TIFF-only image data losslessly to PNG.
                 if type == .tiff && item.types.contains(.png) { return nil }
                 guard item.types.contains(type), let original = item.data(forType: type) else { return nil }
-                var data = original
-                var storedType = type.rawValue
-                if type == .tiff {
-                    guard original.count <= LibraryStore.storageLimit else { throw LibraryError.oversized }
-                    if let bitmap = NSBitmapImageRep(data: original),
-                       let png = bitmap.representation(using: .png, properties: [:]) {
-                        data = png; storedType = NSPasteboard.PasteboardType.png.rawValue
-                    }
-                }
-                total += data.count
-                guard total <= LibraryStore.itemLimit else { throw LibraryError.oversized }
-                return Representation(storedType, data)
+                total += original.count
+                guard total <= LibraryStore.storageLimit else { throw LibraryError.oversized }
+                return Representation(type.rawValue, original)
             }
             return reps.isEmpty ? nil : reps
         }
         guard !representations.isEmpty else { return nil }
         let files = items.compactMap { $0.string(forType: .fileURL) }.compactMap(URL.init(string:))
+        let bookmarks = files.compactMap { try? $0.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: [.fileResourceIdentifierKey, .volumeIdentifierKey], relativeTo: nil) }
+        return CaptureInput(items: representations, files: files, bookmarks: bookmarks, source: source, bytes: total)
+    }
+
+    nonisolated private static func makeClip(_ input: CaptureInput) throws -> Clip? {
+        var total = 0
+        let files = input.files, bookmarks = input.bookmarks, source = input.source
+        let representations = try input.items.map { item in
+            try item.map { rep in
+                var normalized = rep
+                if rep.type == "public.tiff",
+                   let image = CGImageSourceCreateWithData(rep.data as CFData, nil),
+                   let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+                   let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                   let height = properties[kCGImagePropertyPixelHeight] as? Int {
+                    guard width > 0, height > 0, width <= LibraryStore.storageLimit / height else { throw LibraryError.oversized }
+                    if let bitmap = NSBitmapImageRep(data: rep.data),
+                       let png = bitmap.representation(using: .png, properties: [:]) {
+                        normalized = Representation("public.png", png)
+                    }
+                }
+                total += normalized.data.count
+                guard total <= LibraryStore.itemLimit else { throw LibraryError.oversized }
+                return normalized
+            }
+        }
         if !files.isEmpty {
-            let bookmarks = files.compactMap { try? $0.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: [.fileResourceIdentifierKey, .volumeIdentifierKey], relativeTo: nil) }
             return Clip(kind: .file, title: files.map(\.lastPathComponent).joined(separator: ", "),
                         text: files.map(\.path).joined(separator: "\n"), source: source,
                         items: representations, bookmarks: bookmarks)
         }
         // Derive each item's readable text in order. Using only the first RTF
         // item silently drops the rest when previewing or copying as plain text.
-        let hasPlainText = items.contains { !($0.string(forType: .string) ?? "").isEmpty }
+        let hasPlainText = representations.contains { $0.contains { $0.type == "public.utf8-plain-text" && !$0.data.isEmpty } }
         let hasImage = representations.flatMap { $0 }.contains { [NSPasteboard.PasteboardType.png.rawValue, NSPasteboard.PasteboardType.tiff.rawValue].contains($0.type) }
         let text = readableText(representations)
         if !text.isEmpty && (hasPlainText || !hasImage) {
@@ -555,7 +714,11 @@ enum ClipboardAccess { case allowed, denied, pending }
         }
     }
     func remove(_ id: UUID) { edit { try $0.remove(id) } }
-    func clearClipboardHistory() { edit { try $0.clearClipboardHistory() } }
+    func clearClipboardHistory() {
+        edit(completion: { saved in
+            if saved { self.imageCache.removeAllObjects() }
+        }) { try $0.clearClipboardHistory() }
+    }
     func savePhrase(id: UUID? = nil, title: String, text: String, group: String, completion: ((Bool) -> Void)? = nil) {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { completion?(false); return }
         var phrase = Clip(kind: .text, title: title.isEmpty ? String(text.prefix(80)) : title, text: text,
@@ -624,8 +787,24 @@ enum ClipboardAccess { case allowed, denied, pending }
             }
         } }
     }
+    func cachedPreview(for clip: Clip) -> ClipImagePreview? {
+        imageCache.object(forKey: clip.fingerprint as NSString)
+    }
+    func loadThumbnail(for clip: Clip) async -> ClipImagePreview? {
+        if let cached = cachedPreview(for: clip) { return cached }
+        let decoded = await withCheckedContinuation { continuation in
+            thumbnailQueue.async {
+                continuation.resume(returning: Self.decodeThumbnail(clip))
+            }
+        }
+        guard !Task.isCancelled else { return nil }
+        return cacheThumbnail(decoded, for: clip)
+    }
+    // Synchronous entry point for deterministic preview fixtures and checks only.
     func imagePreview(for clip: Clip) -> ClipImagePreview? {
-        if let cached = imageCache.object(forKey: clip.fingerprint as NSString) { return cached }
+        cachedPreview(for: clip) ?? cacheThumbnail(Self.decodeThumbnail(clip), for: clip)
+    }
+    nonisolated private static func decodeThumbnail(_ clip: Clip) -> (CGImage, CGSize?)? {
         guard let rep = clip.items.flatMap({ $0 }).first(where: { [NSPasteboard.PasteboardType.png.rawValue, NSPasteboard.PasteboardType.tiff.rawValue].contains($0.type) }),
               let source = CGImageSourceCreateWithData(rep.data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -634,7 +813,6 @@ enum ClipboardAccess { case allowed, denied, pending }
                 kCGImageSourceThumbnailMaxPixelSize: 600,
                 kCGImageSourceShouldCacheImmediately: true
               ] as CFDictionary) else { return nil }
-        let thumbnail = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let pixelSize: CGSize?
         if let width = properties?[kCGImagePropertyPixelWidth] as? Int,
@@ -642,6 +820,12 @@ enum ClipboardAccess { case allowed, denied, pending }
             let rotated = (5...8).contains(properties?[kCGImagePropertyOrientation] as? Int ?? 1)
             pixelSize = CGSize(width: rotated ? height : width, height: rotated ? width : height)
         } else { pixelSize = nil }
+        return (cgImage, pixelSize)
+    }
+    private func cacheThumbnail(_ decoded: (CGImage, CGSize?)?, for clip: Clip) -> ClipImagePreview? {
+        if let cached = cachedPreview(for: clip) { return cached }
+        guard let (cgImage, pixelSize) = decoded else { return nil }
+        let thumbnail = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
         let preview = ClipImagePreview(thumbnail: thumbnail, pixelSize: pixelSize)
         imageCache.totalCostLimit = 24 * 1024 * 1024
         imageCache.setObject(preview, forKey: clip.fingerprint as NSString, cost: cgImage.bytesPerRow * cgImage.height)

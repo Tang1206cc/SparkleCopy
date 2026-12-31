@@ -12,6 +12,7 @@ enum AuditChecks {
         try historyRefreshChecks()
         try fileRelocationChecks()
         try boundaryChecks()
+        try responsivenessChecks()
         try selectionCopyChecks()
         var checks = 0
         func check(_ value: Bool, _ label: String) throws {
@@ -354,10 +355,12 @@ enum AuditChecks {
         } }
         try wait { restore.state.clips.isEmpty && restore.state.preferences.language == "en" }
         saved = nil; restore.importData(imported!) { saved = $0 }
-        try check(AppDelegate(model: restore).applicationShouldTerminate(NSApp) == .terminateCancel, "An accepted import is protected during commit")
+        let restoreDelegate = AppDelegate(model: restore)
+        try check(restoreDelegate.applicationShouldTerminate(NSApp) == .terminateCancel, "An accepted import is protected during commit")
         try wait { saved != nil }
         try check(saved == true && !restore.dataTransferBusy && Set(restore.state.clips.map(\.id)) == Set(model.state.clips.map(\.id)), "Import restores every identity through the real model")
         try check(restore.state.phraseOrder == model.state.phraseOrder && restore.state.favoriteGroups == model.state.favoriteGroups && restore.state.preferences.language == "en", "Restoration retains grouping and sorting without changing preferences")
+        try check(restoreDelegate.applicationShouldTerminate(NSApp) == .terminateNow, "Successful restore releases the quit guard")
         let restoredCount = restore.state.clips.count
         saved = nil; restore.importData(imported!) { saved = $0 }
         try wait { saved != nil }
@@ -523,6 +526,24 @@ extension AuditChecks {
         content.addSubview(editor); window.makeFirstResponder(editor); editor.setSelectedRange(NSRange(location: 0, length: 6))
         try check(keys.handleKeyEvent(event) != nil && routed == 2 && whole == 1,
                   "Copying selected search text is kept outside the preview-copy workflow")
+        var handledKeys: [UInt16] = []
+        keys.handle = { handledKeys.append($0); return true }
+        func arrow(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 2,
+                             windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                             isARepeat: false, keyCode: code)!
+        }
+        editor.setSelectedRange(NSRange(location: 3, length: 0))
+        try check(keys.handleKeyEvent(arrow(123)) != nil && keys.handleKeyEvent(arrow(124)) != nil && handledKeys.isEmpty,
+                  "Left and right stay with a search field even without selected text")
+        try check(keys.handleKeyEvent(arrow(125)) == nil && handledKeys == [125], "Down still navigates from search")
+        editor.setMarkedText("拼", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        try check(editor.hasMarkedText() && keys.handleKeyEvent(arrow(125)) != nil && keys.handleKeyEvent(arrow(123)) != nil,
+                  "Composing text keeps its own arrow keys")
+        editor.unmarkText()
+        window.makeFirstResponder(nil)
+        try check(keys.handleKeyEvent(arrow(124, .shift)) != nil && keys.handleKeyEvent(arrow(124)) == nil && handledKeys == [125, 124],
+                  "Only unmodified list arrows are forwarded")
         window.contentView = nil
         let stableText = PreviewTextView(frame: .zero); stableText.isEditable = false
         let stableSource = NSAttributedString(string: "SparkleCopyQA stable selection", attributes: [.font: NSFont.systemFont(ofSize: 13)])
@@ -815,7 +836,12 @@ extension AuditChecks {
         model.flush(); RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         check(!model.isRecording && !model.state.preferences.recording && !model.state.clips.contains { $0.text == "SparkleCopyQA-24-after-pause" }, "A cancelled start cannot read later clipboard contents")
         model.setRecording(true, pasteboard: pb)
-        try wait { model.isRecording && model.state.clips.contains { $0.text == "SparkleCopyQA-24-after-pause" } }
+        try wait { model.isRecording }
+        model.flush()
+        check(try !LibraryStore(url: root.appendingPathComponent("library.json")).snapshot.clips.contains { $0.text == "SparkleCopyQA-24-after-pause" }, "Resuming must not collect the last copy made while paused")
+        pb.clearContents(); pb.setString("new-after-resume", forType: .string)
+        model.poll(pasteboard: pb)
+        try wait { model.state.clips.contains { $0.text == "new-after-resume" } }
         check(try LibraryStore(url: root.appendingPathComponent("library.json")).snapshot.preferences.recording, "Resuming recording persists consent before capture")
         model.setRecording(false, pasteboard: pb)
         try wait { !model.state.preferences.recording }
@@ -829,7 +855,10 @@ extension AuditChecks {
         // A failed pause save must not resume capture in memory; a failed start
         // must not read clipboard contents while pretending consent was saved.
         let blockedURL = root.appendingPathComponent("blocked/library.json")
-        let blocked = AppModel(testing: true, testLibraryURL: blockedURL)
+        let suiteName = "SparkleCopy.Test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let blocked = AppModel(testing: true, testLibraryURL: blockedURL, pauseDefaults: defaults)
         try wait { blocked.ready }
         blocked.preference { $0.recording = true; $0.recordingSound = false }
         try wait { blocked.state.preferences.recording }
@@ -842,6 +871,43 @@ extension AuditChecks {
         blocked.message = nil; blocked.setRecording(true, pasteboard: pb)
         try wait { blocked.message != nil }
         check(!blocked.isRecording && blocked.state.clips.count == before, "Failed start remains paused and never ingests content")
+        try FileManager.default.removeItem(at: blockedURL)
+        try FileManager.default.moveItem(at: root.appendingPathComponent("preserved-blocked.json"), to: blockedURL)
+        let reopened = AppModel(testing: true, testLibraryURL: blockedURL, pauseDefaults: defaults)
+        try wait { reopened.ready }
+        check(reopened.pausePending && !reopened.isRecording, "Uncommitted pause survives restarting with an old enabled library")
+        reopened.setRecording(true, pasteboard: pb)
+        try wait { reopened.isRecording }
+        check(!reopened.pausePending && !reopened.state.clips.contains { $0.text == "new-after-resume" }, "Explicit start clears pending pause without reading existing content")
+        let other = try LibraryStore(url: blockedURL)
+        let layout = !other.snapshot.preferences.horizontal
+        try other.transaction { $0.preferences.horizontal = layout }
+        reopened.setRecording(false, pasteboard: pb)
+        try wait { !reopened.state.preferences.recording }
+        let persisted = try LibraryStore(url: blockedURL).snapshot.preferences
+        check(!persisted.recording && persisted.horizontal == layout, "Pause safely rebases a concurrent edit")
+        let held = root.appendingPathComponent("retry-backup.json")
+        reopened.setRecording(true, pasteboard: pb)
+        try wait { reopened.isRecording }
+        try FileManager.default.moveItem(at: blockedURL, to: held)
+        pb.clearContents(); pb.setString("retry-once", forType: .string)
+        reopened.poll(pasteboard: pb)
+        try wait { reopened.unsavedCapture }
+        try FileManager.default.moveItem(at: held, to: blockedURL)
+        try wait { reopened.state.clips.contains { $0.text == "retry-once" } }
+        check(!reopened.unsavedCapture && reopened.message == nil, "Transient failure recovers without duplicates or a stale error")
+        try FileManager.default.moveItem(at: blockedURL, to: held)
+        pb.clearContents(); pb.setString("retry-cancel", forType: .string)
+        reopened.poll(pasteboard: pb)
+        try wait { reopened.unsavedCapture }
+        try FileManager.default.moveItem(at: held, to: blockedURL)
+        reopened.setRecording(false, pasteboard: pb)
+        try wait { !reopened.state.preferences.recording }
+        reopened.setRecording(true, pasteboard: pb)
+        try wait { reopened.isRecording }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+        reopened.flush()
+        check(try !LibraryStore(url: blockedURL).snapshot.clips.contains { $0.text == "retry-cancel" }, "Retries cannot cross pause and resume")
         guard failures.isEmpty else {
             throw NSError(domain: "SparkleCopyBoundary", code: 1, userInfo: [NSLocalizedDescriptionKey: failures.joined(separator: "; ")])
         }
@@ -900,5 +966,151 @@ extension AuditChecks {
         try check(model.state.clips.allSatisfy { !ids.contains($0.id) })
         try check(try LibraryStore(url: url).snapshot.clips.map(\.id) == model.state.clips.map(\.id))
         print("GROUP MANAGEMENT MODEL CHECKS PASSED")
+    }
+}
+
+extension AuditChecks {
+    /// Exercises the actual storage queue and pasteboard capture without
+    /// terminating the test process or touching the general clipboard.
+    @MainActor static func responsivenessChecks() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SparkleCopy-Responsive-\(UUID())")
+        let url = folder.appendingPathComponent("library.json")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally(); try? FileManager.default.removeItem(at: folder) }
+        func require(_ success: Bool, _ detail: String) throws {
+            guard success else { throw NSError(domain: "ResponsiveAudit", code: 1, userInfo: [NSLocalizedDescriptionKey: detail]) }
+        }
+        func wait(_ description: String, _ test: () -> Bool) throws {
+            let limit = Date().addingTimeInterval(12)
+            while !test() && Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+            try require(test(), description)
+        }
+        let seed = try LibraryStore(url: url)
+        try seed.transaction { $0.preferences.recordingSound = false }
+        let model = AppModel(testing: true, testLibraryURL: url)
+        try wait("Open isolated library") { model.ready }
+        board.setString("before start", forType: .string)
+        model.setRecording(true, pasteboard: board)
+        try wait("Start recording") { model.isRecording }
+        try require(model.state.clips.isEmpty, "Starting recording skipped earlier text")
+        let full = ProcessInfo.processInfo.environment["SPARKLECOPY_STRESS"] == "1"
+        let size = full ? 3072 : 1024
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8,
+                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                      bytesPerRow: 0, bitsPerPixel: 0)!
+        memset(bitmap.bitmapData!, 232, bitmap.bytesPerRow * size)
+        let data = bitmap.tiffRepresentation!
+        board.clearContents(); board.setData(data, forType: .tiff)
+        let start = Date()
+        model.poll(pasteboard: board)
+        let foreground = -start.timeIntervalSinceNow
+        board.clearContents(); board.setString("after image", forType: .string)
+        model.poll(pasteboard: board)
+        try wait("Collect TIFF and following text") { model.state.clips.count == 2 }
+        let image = model.state.clips[1]
+        try require(model.state.clips.first?.text == "after image" && image.items[0][0].type == "public.png", "Conversion preserves capture order")
+        var thumbnail: ClipImagePreview?
+        var cacheHit = false
+        Task {
+            thumbnail = await model.loadThumbnail(for: image)
+            // NSCache may evict at any time, particularly between run-loop turns.
+            cacheHit = thumbnail === model.cachedPreview(for: image)
+        }
+        try wait("Background thumbnail") { thumbnail != nil }
+        try require(thumbnail?.thumbnail.size == NSSize(width: 600, height: 600), "Background thumbnail dimensions")
+        try require(cacheHit, "Thumbnail is shared immediately after decoding")
+        print("TIFF_CAPTURE pixels=\(size) main_ms=\(foreground * 1000) with_thumbnail_ms=\(-start.timeIntervalSinceNow * 1000)")
+
+        func lock() throws -> Int32 {
+            let fd = Darwin.open(url.appendingPathExtension("lock").path, O_WRONLY)
+            guard fd >= 0, flock(fd, LOCK_EX) == 0 else { throw LibraryError.missing }
+            return fd
+        }
+        let held = try lock()
+        board.clearContents(); board.setString("discard during lock", forType: .string)
+        model.poll(pasteboard: board)
+        model.setRecording(false, pasteboard: board)
+        Darwin.close(held)
+        try wait("Drain pause") { !model.state.preferences.recording }
+        try require(model.state.clips.count == 2, "Pause cancels a queued capture")
+        model.clearClipboardHistory()
+        try wait("Clear image data") { model.state.clips.isEmpty }
+        try require(model.cachedPreview(for: image) == nil, "Clearing history discards thumbnails")
+        var regenerated: ClipImagePreview?
+        Task { regenerated = await model.loadThumbnail(for: image) }
+        try wait("Rebuild evicted thumbnail") { regenerated != nil }
+        try require(regenerated !== thumbnail && regenerated?.pixelSize == thumbnail?.pixelSize,
+                    "Evicted preview is rebuilt from a retained fixture with original dimensions")
+        for seconds in full ? [0.75, 5.0] : [0.12, 0.2] {
+            let descriptor = try lock()
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { Darwin.close(descriptor) }
+            let previous = model.state.preferences.horizontal
+            model.preference { $0.horizontal.toggle() }
+            var reply: Bool?
+            let began = Date()
+            try require(model.waitForWrites { reply = $0 }, "Defer quit with pending writes")
+            let elapsed = -began.timeIntervalSinceNow
+            var pulse = false
+            DispatchQueue.main.async { pulse = true }
+            try wait("Main loop progresses during lock") { pulse }
+            try require(reply == nil && model.waitingToQuit, "Quit is asynchronous")
+            if seconds > 0.15 && seconds != 0.75 {
+                model.cancelQuit()
+                try require(reply == false && !model.waitingToQuit, "Cancel exit without dropping edits")
+            }
+            try wait("Saved preference before exit") { reply != nil && model.state.preferences.horizontal != previous }
+            let disk = try LibraryStore(url: url)
+            try require(disk.snapshot.preferences.horizontal != previous, "Preference on disk")
+            print("QUIT_DRAIN lock_s=\(seconds) main_ms=\(elapsed * 1000) completion=\(reply == true)")
+        }
+        // A terminateLater call can enter a modal run loop from a block already
+        // executing on DispatchQueue.main. A second main-queue block cannot run
+        // there. Exercise that ordering without ever quitting the developer's app.
+        var modalAnswer: Bool?
+        DispatchQueue.main.async {
+            model.preference { $0.horizontal.toggle() }
+            var saved = false
+            let deferred = model.waitForWrites { saved = $0 }
+            let limit = Date().addingTimeInterval(3)
+            while !saved, Date() < limit {
+                _ = RunLoop.main.run(mode: .modalPanel, before: Date().addingTimeInterval(0.01))
+            }
+            modalAnswer = deferred && saved
+        }
+        try wait("Modal quit run loop") { modalAnswer != nil }
+        try require(modalAnswer == true, "Quit receives completion inside the modal loop")
+
+        var sample = LibrarySnapshot()
+        let body = String(repeating: "ABcd 1234 ", count: full ? 4200 : 30)
+        sample.clips = (0..<(full ? 500 : 200)).map { index in
+            Clip(kind: .text, title: "Demo \(index)", text: body, source: "Sample",
+                 items: [[Representation("public.utf8-plain-text", Data(body.utf8))]])
+        }
+        let query = LibraryFilter(revision: 1, page: .history, kind: nil, group: nil, query: "Demo absent")
+        let latest = LibraryFilter(revision: 2, page: .history, kind: .text, group: nil, query: "Demo 1234")
+        var done = false
+        let work = Task { _ = await query.backgroundResults(in: sample); done = Task.isCancelled }
+        work.cancel()
+        try wait("Cancel search") { done }
+        var matched: [Clip]?
+        let began = Date()
+        Task { matched = await latest.backgroundResults(in: sample) }
+        try wait("Finish latest search") { matched != nil }
+        try require(matched?.count == sample.clips.count, "Unicode-aware multi-keyword search across fields")
+        print("BACKGROUND_SEARCH rows=\(sample.clips.count) elapsed_ms=\(-began.timeIntervalSinceNow * 1000)")
+        if full {
+            var misses: [Clip]?
+            var intervals: [Double] = []
+            let start = Date()
+            Task { misses = await query.backgroundResults(in: sample) }
+            while misses == nil, -start.timeIntervalSinceNow < 8 {
+                let tick = Date()
+                RunLoop.main.run(until: tick.addingTimeInterval(0.005))
+                intervals.append(-tick.timeIntervalSinceNow * 1000)
+            }
+            try require(misses?.isEmpty == true && !intervals.isEmpty, "Large no-match query completed")
+            print("SEARCH_MISS elapsed_ms=\(-start.timeIntervalSinceNow * 1000) loop_p95_ms=\(intervals.sorted()[Int(Double(intervals.count - 1) * 0.95)]) ticks=\(intervals.count)")
+        }
+        print("RESPONSIVENESS CHECKS PASSED")
     }
 }

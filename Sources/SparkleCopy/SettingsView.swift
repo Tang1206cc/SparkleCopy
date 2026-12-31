@@ -45,6 +45,14 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     rule
+                    HStack {
+                        Text(L("资料库"))
+                        Spacer()
+                        Text(verbatim: String(format: "%.1f / %d MiB", Double(model.libraryBytes) / 1_048_576, LibraryStore.storageLimit / 1_048_576))
+                            .monospacedDigit()
+                            .foregroundStyle(model.libraryBytes > LibraryStore.storageLimit * 9 / 10 ? PaperPalette.warning : PaperPalette.subdued)
+                    }
+                    rule
                     selectRow("历史记录上限", selection: binding(\.maxHistory)) {
                         ForEach([100, 200, 500], id: \.self) { Text("\($0) " + L("条")).tag($0) }
                     }

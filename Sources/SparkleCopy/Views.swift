@@ -4,7 +4,7 @@ import AppKit
 import CopyCore
 #endif
 
-enum Page: String, CaseIterable {
+enum Page: String, CaseIterable, Sendable {
     case history = "剪贴板", phrases = "快捷用语", favorites = "收藏", settings = "软件设置", language = "语言", updates = "版本管理", about = "关于"
     var symbol: String {
         switch self {
@@ -264,6 +264,53 @@ private struct HistoryHead: Equatable {
     init(_ clip: Clip) { id = clip.id; lastUsed = clip.lastUsed }
 }
 
+private struct ClipThumbnail<Content: View>: View {
+    let model: AppModel
+    let clip: Clip
+    @ViewBuilder let content: (ClipImagePreview?) -> Content
+    @State private var loaded: (String, ClipImagePreview?)?
+
+    var body: some View {
+        let current = loaded?.0 == clip.fingerprint ? loaded?.1 : model.cachedPreview(for: clip)
+        content(model.preview ? model.imagePreview(for: clip) : current)
+            .task(id: clip.fingerprint) {
+                guard !model.preview else { return }
+                let result = await model.loadThumbnail(for: clip)
+                guard !Task.isCancelled else { return }
+                loaded = (clip.fingerprint, result)
+            }
+    }
+}
+
+struct LibraryFilter: Equatable, Sendable {
+    let revision: UInt64
+    let page: Page
+    let kind: ClipKind?
+    let group: String?
+    let query: String
+
+    func results(in snapshot: LibrarySnapshot) -> [Clip] {
+        let matcher = ClipQuery(query)
+        let scope: GroupScope? = page == .phrases ? .phrases : page == .favorites ? .favorites : nil
+        let source = scope.map { snapshot.orderedClips($0) } ?? snapshot.clips.sorted { $0.lastUsed > $1.lastUsed }
+        var result: [Clip] = []
+        for clip in source {
+            if Task.isCancelled { return [] }
+            let included = page == .phrases ? clip.isPhrase : page == .favorites ? clip.favorite : !clip.isPhrase
+            let assigned = page == .favorites ? clip.favoriteGroup : clip.group
+            if included && (kind == nil || clip.kind == kind) && (group == nil || assigned == group) && matcher.matches(clip) {
+                result.append(clip)
+            }
+        }
+        return result
+    }
+
+    func backgroundResults(in snapshot: LibrarySnapshot) async -> [Clip] {
+        let worker = Task.detached(priority: .userInitiated) { results(in: snapshot) }
+        return await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+    }
+}
+
 struct LibraryView: View {
     @ObservedObject var model: AppModel
     var page: Page = .history
@@ -293,16 +340,24 @@ struct LibraryView: View {
 
     private var scope: GroupScope? { page == .phrases ? .phrases : page == .favorites ? .favorites : nil }
 
+    @FocusState private var cardsFocused: Bool
+    @State private var response: (filter: LibraryFilter, clips: [Clip])?
+    private var filter: LibraryFilter {
+        LibraryFilter(revision: model.revision, page: page, kind: kind, group: group, query: query)
+    }
+    private var backgroundFilter: LibraryFilter? {
+        !query.isEmpty && model.libraryBytes >= 1_048_576 ? filter : nil
+    }
+    private var searching: Bool { backgroundFilter.map { $0 != response?.filter } ?? false }
     private var clips: [Clip] {
-        let source = scope.map { model.state.orderedClips($0) } ?? model.state.clips.sorted { $0.lastUsed > $1.lastUsed }
-        return source.filter { clip in
-            let included = page == .phrases ? clip.isPhrase : page == .favorites ? clip.favorite : !clip.isPhrase
-            let assigned = page == .favorites ? clip.favoriteGroup : clip.group
-            return included && (kind == nil || clip.kind == kind) && (group == nil || assigned == group) && clip.matches(query)
-        }
+        if let key = backgroundFilter { return response?.filter == key ? response?.clips ?? [] : [] }
+        return filter.results(in: model.state)
     }
 
-    private var chosen: Clip? { clips.first { $0.id == selected } ?? clips.first }
+    private var chosen: Clip? {
+        let visible = clips
+        return visible.first { $0.id == selected } ?? visible.first
+    }
 
     var body: some View {
         let clips = self.clips
@@ -323,13 +378,24 @@ struct LibraryView: View {
             }
         }
 
+        let request = backgroundFilter
         let library = layout.tint(PaperPalette.accent)
+        .task(id: request) {
+            guard let request else { response = nil; return }
+            let rows = await request.backgroundResults(in: model.state)
+            guard !Task.isCancelled, request == backgroundFilter else { return }
+            response = (request, rows)
+            selection.formIntersection(Set(rows.map(\.id)))
+        }
         .background(LibraryKeyboard(handle: { key in
             if key == 53, selecting { endSelection(); return true }
             if key == 53, let dismiss { dismiss(); return true }
             let index = clips.firstIndex { $0.id == chosen?.id } ?? 0
-            if key == 125 || key == 126 {
-                if !clips.isEmpty { selected = clips[min(max(index + (key == 125 ? 1 : -1), 0), clips.count - 1)].id }; return true
+            let horizontal = compact && model.state.preferences.horizontal && cardsFocused && !searchFocused
+            if key == 125 || key == 126 || (horizontal && (key == 123 || key == 124)) {
+                let delta = (key == 125 || key == 124) ? 1 : -1
+                if !clips.isEmpty { selected = clips[min(max(index + delta, 0), clips.count - 1)].id }
+                return true
             }
             if key == 36 || key == 76 || (selecting && key == 49) { if let clip = chosen { if selecting { select(clip.id) } else { model.copy(clip) } }; return true }
             return false
@@ -345,7 +411,7 @@ struct LibraryView: View {
         .onChange(of: query) { _, _ in selected = nil; selection.removeAll(); selectionAnchor = nil }
         .onChange(of: kind) { _, _ in selected = nil; selection.removeAll(); selectionAnchor = nil }
         .onChange(of: group) { _, _ in selected = nil; selection.removeAll(); selectionAnchor = nil }
-        .onChange(of: clips.map(\.id)) { _, ids in selection.formIntersection(Set(ids)) }
+        .onChange(of: clips.map(\.id)) { _, ids in if !searching { selection.formIntersection(Set(ids)) } }
         .onReceive(model.groupRenamed) { change in
             if scope == change.scope && group == change.old { group = change.name }
         }
@@ -446,7 +512,9 @@ struct LibraryView: View {
 
     private var unavailable: some View {
         Group {
-            if !model.ready {
+            if searching {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !model.ready {
                 VStack(spacing: 12) {
                     if let failure = model.loadFailure {
                         SystemIconTile(symbol: "exclamationmark.shield.fill",
@@ -474,12 +542,12 @@ struct LibraryView: View {
             if compact {
                 if model.notice.isEmpty {
                     HStack(spacing: 8) {
-                        keyHint("↑↓", "选择")
+                        keyHint(cardsFocused && model.state.preferences.horizontal ? "←→" : "↑↓", "选择")
                         keyHint(selecting ? "Space" : "↩", selecting ? "选择" : "拷贝")
                         keyHint("Esc", selecting ? "完成" : "收起")
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(selecting ? L("选择") + " · Space · Esc " + L("完成") : L("↑↓ 选择 · ↩ 拷贝 · Esc 收起"))
+                    .accessibilityLabel(selecting ? L("选择") + " · Space · Esc " + L("完成") : L("↑↓ 选择 · ↩ 拷贝 · Esc 收起").replacingOccurrences(of: "↑↓", with: cardsFocused && model.state.preferences.horizontal ? "←→" : "↑↓"))
                 } else {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 10.5))
@@ -616,6 +684,7 @@ struct LibraryView: View {
     private func activate(_ id: UUID, visible: [Clip]) {
         guard !batchBusy, !model.suppressReorderClick else { return }
         selected = id; searchFocused = false
+        if compact && model.state.preferences.horizontal { cardsFocused = true }
         if selecting {
             if NSEvent.modifierFlags.contains(.shift), let anchor = selectionAnchor,
                let from = visible.firstIndex(where: { $0.id == anchor }), let to = visible.firstIndex(where: { $0.id == id }) {
@@ -858,7 +927,10 @@ struct LibraryView: View {
             if compact {
                 Image(systemName: "arrow.counterclockwise")
             } else {
-                Label(L("恢复默认排序"), systemImage: "arrow.counterclockwise").lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    Label(L("恢复默认排序"), systemImage: "arrow.counterclockwise").fixedSize()
+                    Image(systemName: "arrow.counterclockwise")
+                }
             }
         }
         .buttonStyle(PaperButton(quiet: true, height: 24, padding: 6, radius: 6))
@@ -1029,10 +1101,12 @@ struct LibraryView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                     .fill(tint.fill)
-                if clip.kind == .image, let image = model.imagePreview(for: clip)?.thumbnail {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFill()
+                if clip.kind == .image {
+                    ClipThumbnail(model: model, clip: clip) { preview in
+                        if let preview {
+                            Image(nsImage: preview.thumbnail).resizable().scaledToFill()
+                        } else { Image(systemName: symbol(clip.kind)).foregroundStyle(tint.ink) }
+                    }
                 } else {
                     Image(systemName: symbol(clip.kind))
                         .font(.system(size: compact ? 12.5 : 14.5, weight: .medium))
@@ -1134,6 +1208,8 @@ struct LibraryView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
                 }
+                .focusable()
+                .focused($cardsFocused)
                 .onChange(of: selected) { _, id in if let id { scroll.scrollTo(id, anchor: .center) } }
                 .onChange(of: head) { _, _ in
                     if query.isEmpty && kind == nil { revealHistory(clips, proxy: scroll, anchor: .leading) }
@@ -1218,21 +1294,23 @@ struct LibraryView: View {
     @ViewBuilder private func cardPreview(_ clip: Clip, tint: Color) -> some View {
         switch clip.kind {
         case .image:
-            if let image = model.imagePreview(for: clip)?.thumbnail {
-                GeometryReader { proxy in
-                    ZStack {
-                        CheckerboardBackdrop(cellSize: 8)
-                        Image(nsImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .padding(3)
+            ClipThumbnail(model: model, clip: clip) { preview in
+                if let image = preview?.thumbnail {
+                    GeometryReader { proxy in
+                        ZStack {
+                            CheckerboardBackdrop(cellSize: 8)
+                            Image(nsImage: image)
+                                .resizable()
+                                .scaledToFit()
+                                .padding(3)
+                        }
+                        .frame(width: proxy.size.width, height: proxy.size.height)
                     }
-                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .hairlineBorder(7)
+                } else {
+                    Text(title(clip)).lineLimit(2).font(.system(size: 12))
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .hairlineBorder(7)
-            } else {
-                Text(title(clip)).lineLimit(2).font(.system(size: 12))
             }
         case .text:
             VStack(alignment: .leading, spacing: 4) {
@@ -1377,31 +1455,35 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private func preview(_ clip: Clip, tint: Color) -> some View {
-        if clip.kind == .image, let preview = model.imagePreview(for: clip) {
-            ZStack(alignment: .bottomTrailing) {
-                CheckerboardBackdrop(cellSize: 12)
-                    .background(PaperPalette.raised)
-                Image(nsImage: preview.thumbnail)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(compact ? 10 : 18)
-                    .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if clip.kind == .image {
+            ClipThumbnail(model: model, clip: clip) { preview in
+                if let preview {
+                    ZStack(alignment: .bottomTrailing) {
+                        CheckerboardBackdrop(cellSize: 12)
+                            .background(PaperPalette.raised)
+                        Image(nsImage: preview.thumbnail)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(compact ? 10 : 18)
+                            .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if let size = preview.pixelSize {
-                    Text(verbatim: "\(Int(size.width)) × \(Int(size.height))")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(PaperPalette.subdued)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.regularMaterial, in: Capsule())
-                        .hairlineBorder(10)
-                        .padding(10)
-                }
+                        if let size = preview.pixelSize {
+                            Text(verbatim: "\(Int(size.width)) × \(Int(size.height))")
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                .foregroundStyle(PaperPalette.subdued)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(.regularMaterial, in: Capsule())
+                                .hairlineBorder(10)
+                                .padding(10)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .hairlineBorder(14)
+                    .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
+                } else { Image(systemName: "photo").foregroundStyle(PaperPalette.subdued) }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .hairlineBorder(14)
-            .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
         } else if clip.text.utf16.count > 16_000 {
             VStack(alignment: .leading, spacing: 8) {
                 if clip.isPhrase || clip.kind == .file {
@@ -2097,7 +2179,7 @@ struct LibraryKeyboard: NSViewRepresentable {
                (window.firstResponder as? NSTextView)?.isEditable != true, selectAll?() == true { return nil }
             guard modifiers.isEmpty else { return event }
             if let text = window.firstResponder as? NSTextView,
-               text.hasMarkedText() || !text.isFieldEditor || event.keyCode == 49 { return event }
+               text.hasMarkedText() || !text.isFieldEditor || [49, 123, 124].contains(event.keyCode) { return event }
             if hasSelectedText(window.firstResponder) { return event }
             return handle(event.keyCode) ? nil : event
         }

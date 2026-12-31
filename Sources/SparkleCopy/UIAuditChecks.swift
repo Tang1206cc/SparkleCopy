@@ -69,6 +69,11 @@ enum UIAuditChecks {
                     throw NSError(domain: "SparkleCopyLayout", code: 1)
                 }
                 host.cacheDisplay(in: host.bounds, to: bitmap)
+                guard bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0,
+                      let first = bitmap.colorAt(x: 0, y: 0),
+                      stride(from: 0, to: bitmap.pixelsWide, by: 7).contains(where: {
+                          bitmap.colorAt(x: $0, y: bitmap.pixelsHigh / 2) != first
+                      }) else { throw NSError(domain: "EmptyLayout", code: 1, userInfo: [NSLocalizedDescriptionKey: name]) }
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw NSError(domain: "SparkleCopyLayout", code: 2)
                 }
@@ -78,6 +83,8 @@ enum UIAuditChecks {
         }
         let requested = ProcessInfo.processInfo.environment["SPARKLECOPY_AUDIT_LANGUAGES"]?.split(separator: ",").map(String.init)
         let languages = requested ?? Localization.languageChoices.map(\.code)
+        guard !languages.isEmpty, Set(languages).count == languages.count,
+              Set(languages).isSubset(of: Set(Localization.supportedLanguages)) else { throw LibraryError.missing }
         for language in languages {
             for dark in [false, true] {
                 let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
@@ -151,6 +158,12 @@ enum UIAuditChecks {
                     }
                 }
             }
+        }
+        guard Set(files).count == languages.count * 68 else { throw LibraryError.missing }
+        for name in files where name.contains("-dark-") {
+            let light = name.replacingOccurrences(of: "-dark-", with: "-light-")
+            guard try Data(contentsOf: output.appendingPathComponent(name)) != Data(contentsOf: output.appendingPathComponent(light))
+            else { throw NSError(domain: "IdenticalLayoutPair", code: 1, userInfo: [NSLocalizedDescriptionKey: name]) }
         }
         let report: [String: Any] = ["render_count": files.count, "files": files, "synthetic_data_only": true,
                                      "windows_shown": false, "languages": languages]

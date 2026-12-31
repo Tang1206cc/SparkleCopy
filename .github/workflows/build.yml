@@ -4,12 +4,30 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '20 5 * * 1'
+  workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
   contents: read
 
 jobs:
+  published:
+    if: github.event_name == 'release'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Check signed public assets without launching or installing
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: bash scripts/check-release.sh "$TAG"
   build:
+    if: github.event_name != 'release'
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -22,6 +40,16 @@ jobs:
           git diff --exit-code -- SparkleCopy.xcodeproj
       - name: Run Swift tests
         run: swift test
+      - name: Native, storage, clipboard and layout regressions
+        env:
+          FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          if [[ "$FULL" == true ]]; then
+            export SPARKLECOPY_STRESS=1
+          else
+            export SPARKLECOPY_AUDIT_LANGUAGES=zh-Hans,en,nl
+          fi
+          bash scripts/check-native.sh .build/debug/SparkleCopy output/Checks
       - name: Compile the macOS app for Apple silicon and Intel
         run: |
           bash scripts/prepare-framework.sh

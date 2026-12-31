@@ -53,13 +53,20 @@ public struct Clip: Codable, Identifiable, Sendable {
         fingerprint = try c.decode(String.self, forKey: .fingerprint)
     }
     public func matches(_ query: String) -> Bool {
-        let terms = query.split(whereSeparator: { $0.isWhitespace })
-        guard !terms.isEmpty else { return true }
-        let haystack = [title, text, source, group, favoriteGroup].joined(separator: " ")
-        return terms.allSatisfy { haystack.localizedStandardContains(String($0)) }
+        ClipQuery(query).matches(self)
     }
 }
-public struct Preferences: Codable, Sendable {
+
+public struct ClipQuery: Sendable {
+    private let terms: [String]
+    public init(_ query: String) { terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init) }
+    public func matches(_ clip: Clip) -> Bool {
+        guard !terms.isEmpty else { return true }
+        let haystack = [clip.title, clip.text, clip.source, clip.group, clip.favoriteGroup].joined(separator: " ")
+        return terms.allSatisfy { haystack.localizedStandardContains($0) }
+    }
+}
+public struct Preferences: Codable, Sendable, Equatable {
     public var recording = false
     public var recordingSound = true
     public var maxHistory = 200
@@ -235,12 +242,18 @@ public final class LibraryStore {
     public static let itemLimit = 8 * 1024 * 1024
     public static let storageLimit = 64 * 1024 * 1024
     // An unreadable sandbox container must never be mistaken for a new library.
-    private static func readIfPresent(_ url: URL) throws -> Data? {
-        do { return try Data(contentsOf: url, options: .mappedIfSafe) }
+    private static func readIfPresent(_ url: URL, options: Data.ReadingOptions = []) throws -> Data? {
+        do {
+            if options.isEmpty, let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > storageLimit {
+                throw LibraryError.capacity
+            }
+            return try Data(contentsOf: url, options: options)
+        }
         catch CocoaError.fileReadNoSuchFile { return nil }
     }
     public init(url: URL) throws {
         self.url = url
+        // Retain independent bytes, not a mapping of an externally mutable file.
         if let data = try Self.readIfPresent(url) {
             guard data.count <= Self.storageLimit else { throw LibraryError.capacity }
             do { snapshot = try JSONDecoder().decode(LibrarySnapshot.self, from: data) }
@@ -251,6 +264,9 @@ public final class LibraryStore {
         } else { snapshot = LibrarySnapshot() }
     }
     public func transaction(_ change: (inout LibrarySnapshot) throws -> Void) throws {
+        try commit(cancelled: { false }, change)
+    }
+    private func commit(cancelled: () -> Bool, _ change: (inout LibrarySnapshot) throws -> Void) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         // A stable sidecar is necessary: atomic replacement changes the JSON's
@@ -261,23 +277,47 @@ public final class LibraryStore {
         defer { Darwin.close(descriptor) }
         guard flock(descriptor, LOCK_EX) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { flock(descriptor, LOCK_UN) }
-        let current = try Self.readIfPresent(url)
-        guard current == persistedData else { throw LibraryError.changed }
+        guard try Self.readIfPresent(url, options: .mappedIfSafe) == persistedData else { throw LibraryError.changed }
+        if cancelled() { throw CancellationError() }
         var proposed = snapshot
         proposed.version = 3
         try change(&proposed)
         proposed.normalizeOrders()
         guard proposed.clips.allSatisfy({ $0.byteCount <= Self.itemLimit }) else { throw LibraryError.oversized }
-        let data = try JSONEncoder().encode(proposed)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let data = try encoder.encode(proposed)
         guard data.count <= Self.storageLimit else { throw LibraryError.capacity }
+        // A pause during encoding still cancels the pending capture.
+        if cancelled() { throw CancellationError() }
         try data.write(to: url, options: [.atomic])
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         snapshot = proposed
         persistedData = data
     }
-    public func ingest(_ clip: Clip, now: Date = Date()) throws {
+    public func updatePreferences(_ change: (inout Preferences) -> Void) throws {
+        var next = snapshot.preferences
+        change(&next)
+        guard next != snapshot.preferences else { return }
+        try transaction { $0.preferences = next }
+    }
+    public var storedBytes: Int { persistedData?.count ?? 0 }
+
+    // Only a pause may be rebased. Never overwrite unrelated edits or recreate
+    // a disappeared database. Publish the fresh snapshot only after committing.
+    public func setRecording(_ enabled: Bool) throws {
+        do { try transaction { $0.preferences.recording = enabled } }
+        catch LibraryError.changed where !enabled {
+            let latest = try LibraryStore(url: url)
+            guard latest.persistedData != nil else { throw LibraryError.changed }
+            try latest.transaction { $0.preferences.recording = false }
+            snapshot = latest.snapshot
+            persistedData = latest.persistedData
+        }
+    }
+    public func ingest(_ clip: Clip, now: Date = Date(), cancelled: () -> Bool = { false }) throws {
         guard clip.byteCount <= Self.itemLimit else { throw LibraryError.oversized }
-        try transaction { state in
+        try commit(cancelled: cancelled) { state in
             if let idx = state.clips.firstIndex(where: { !$0.isPhrase && $0.fingerprint == clip.fingerprint }) {
                 state.clips[idx].lastUsed = now
                 let fileCount = clip.items.flatMap { $0 }.filter { $0.type == "public.file-url" }.count

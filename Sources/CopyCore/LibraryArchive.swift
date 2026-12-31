@@ -63,9 +63,11 @@ public struct ReorderInsertion: Equatable, Sendable {
 }
 
 public enum ArchiveError: Error, LocalizedError {
-    case invalid, unsupported, tooLarge, libraryDestination
+    case invalid, unsupported, tooLarge, libraryDestination, textMismatch, protection
     public var errorDescription: String? {
         switch self {
+        case .textMismatch: "预览与拷贝文字不一致，已取消导入。"
+        case .protection: "无法保护导出文件，请选择其他位置。"
         case .invalid: "导入文件无效或已损坏，现有数据未更改。"
         case .unsupported: "不支持此数据文件的格式或版本，现有数据未更改。"
         case .tooLarge: "数据文件过大，现有数据未更改。"
@@ -117,6 +119,22 @@ public struct LibraryArchive: Codable, Sendable {
         guard ids.count == clips.count else { throw ArchiveError.invalid }
         let allowed = Set(["public.utf8-plain-text", "public.rtf", "public.html", "public.png", "public.tiff", "public.file-url", "public.url"])
         for clip in clips {
+            // Custom titles are independent. When every item provides plain
+            // text, the displayed body must agree byte-for-byte with the data
+            // copied in original mode. Mixed RTF/HTML items keep legacy repair.
+            var plain: [String] = []
+            for item in clip.items {
+                guard Set(item.map(\.type)).count == item.count else { throw ArchiveError.invalid }
+                if let rep = item.first(where: { $0.type == "public.utf8-plain-text" }) {
+                    guard let text = String(data: rep.data, encoding: .utf8) else { throw ArchiveError.invalid }
+                    if !text.isEmpty || item.count == 1 { plain.append(text) }
+                }
+            }
+            if plain.count == clip.items.count,
+               (clip.kind == .text || clip.kind == .link || clip.items.allSatisfy({ $0.count == 1 })),
+               !plain.joined(separator: "\n").utf8.elementsEqual(clip.text.utf8) {
+                throw ArchiveError.textMismatch
+            }
             guard clip.byteCount <= LibraryStore.itemLimit, !clip.items.isEmpty,
                   clip.items.allSatisfy({ !$0.isEmpty && $0.allSatisfy { allowed.contains($0.type) } }),
                   clip.createdAt.timeIntervalSince1970.isFinite, clip.lastUsed.timeIntervalSince1970.isFinite,
@@ -147,68 +165,119 @@ public struct LibraryExportPlan: Sendable {
         let targetID = try? target.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         if let sourceID = sourceID as? NSObject, let targetID = targetID as? NSObject, sourceID.isEqual(targetID) { throw ArchiveError.libraryDestination }
         let data = try LibraryArchive(snapshot: snapshot).encoded()
-        try data.write(to: destination, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+        // Stage on the destination volume with private permissions before
+        // replacing anything. A failed protection check leaves the old file intact.
+        let fm = FileManager.default
+        let folder = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true)
+        defer { try? fm.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("export.json")
+        guard fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]),
+              try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600 else {
+            throw ArchiveError.protection
+        }
+        let handle = try FileHandle(forWritingTo: file)
+        do { try handle.write(contentsOf: data); try handle.close() }
+        catch { try? handle.close(); throw error }
+        if fm.fileExists(atPath: destination.path) {
+            _ = try fm.replaceItemAt(destination, withItemAt: file, options: .usingNewMetadataOnly)
+        } else { try fm.moveItem(at: file, to: destination) }
     }
 }
 
 extension LibraryStore {
-    /// One atomic transaction; no trimming or preference changes during restore.
-    public func merge(_ archive: LibraryArchive) throws {
+    public struct MergeReport: Equatable, Sendable {
+        public fileprivate(set) var added = 0, identical = 0, conflicts = 0, copies = 0
+        public fileprivate(set) var fileReferences = 0, atRisk = 0
+    }
+    public func previewMerge(_ archive: LibraryArchive, keepBoth: Bool = false, now: Date = Date()) throws -> MergeReport {
         try archive.validate()
-        try transaction { state in
-            let existing = state.clips
-            let ids = Set(existing.map(\.id))
-            // Reserve exact ID matches first. Each remaining local entry can
-            // account for at most one equivalent copy in the incoming backup.
-            let incomingIDs = Set(archive.clips.map(\.id))
-            var unmatched: [ArchiveIdentity: Int] = [:]
-            for clip in existing where !incomingIDs.contains(clip.id) {
-                unmatched[ArchiveIdentity(clip), default: 0] += 1
-            }
-            let previousPhrases = state.orderedClips(.phrases).map(\.id)
-            let previousFavorites = state.orderedClips(.favorites).map(\.id)
-            func mergeGroups(_ incoming: [String], into groups: inout [String]) -> [String: String] {
-                func key(_ value: String) -> String { value.folding(options: .caseInsensitive, locale: .current) }
-                var canonical = Dictionary(groups.map { (key($0), $0) }, uniquingKeysWith: { first, _ in first })
-                var mapping: [String: String] = [:]
-                for name in incoming {
-                    if let existing = canonical[key(name)] { mapping[name] = existing }
-                    else { groups.append(name); canonical[key(name)] = name; mapping[name] = name }
-                }
-                return mapping
-            }
-            let phraseGroups = mergeGroups(archive.phraseGroups, into: &state.phraseGroups)
-            let favoriteGroups = mergeGroups(archive.favoriteGroups, into: &state.favoriteGroups)
-            var added = Set<UUID>()
-            for var clip in archive.clips {
-                guard !ids.contains(clip.id) else { continue }
-                if clip.isPhrase, !clip.group.isEmpty { clip.group = phraseGroups[clip.group] ?? clip.group }
-                // Removing a star remembers its group for the next time it is starred.
-                if !clip.favoriteGroup.isEmpty { clip.favoriteGroup = favoriteGroups[clip.favoriteGroup] ?? "" }
-                // Preserve deliberately separate history/snippet copies and
-                // same-content snippets in different groups.
-                let identity = ArchiveIdentity(clip)
-                if let count = unmatched[identity], count > 0 {
-                    unmatched[identity] = count - 1
-                    continue
-                }
-                clip.bookmarks = [] // Imported bytes must never grant file access.
-                state.clips.append(clip); added.insert(clip.id)
-            }
-            let newPhrases = archive.phraseOrder.filter(added.contains)
-            let newFavorites = archive.favoriteOrder.filter(added.contains)
-            if !newPhrases.isEmpty { state.phraseOrder = previousPhrases + newPhrases }
-            if !newFavorites.isEmpty { state.favoriteOrder = previousFavorites + newFavorites }
+        var proposal = snapshot
+        return Self.combine(archive, into: &proposal, keepBoth: keepBoth, now: now)
+    }
+    /// Recompute under the lock so a preflight cannot replace intervening edits.
+    @discardableResult
+    public func merge(_ archive: LibraryArchive, keepBoth: Bool = false, now: Date = Date()) throws -> MergeReport {
+        try archive.validate()
+        var report = MergeReport()
+        try transaction { report = Self.combine(archive, into: &$0, keepBoth: keepBoth, now: now) }
+        return report
+    }
+    private static func combine(_ archive: LibraryArchive, into state: inout LibrarySnapshot,
+                                keepBoth: Bool, now: Date) -> MergeReport {
+        var report = MergeReport()
+        let existing = state.clips
+        let byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
+        // Reserve exact ID matches first. Each remaining local entry can
+        // account for at most one equivalent copy in the incoming backup.
+        let incomingIDs = Set(archive.clips.map(\.id))
+        var unmatched: [ArchiveIdentity: Int] = [:]
+        for clip in existing where !incomingIDs.contains(clip.id) {
+            unmatched[ArchiveIdentity(clip), default: 0] += 1
         }
+        let previousPhrases = state.orderedClips(.phrases).map(\.id)
+        let previousFavorites = state.orderedClips(.favorites).map(\.id)
+        func mergeGroups(_ incoming: [String], into groups: inout [String]) -> [String: String] {
+            func key(_ value: String) -> String { value.folding(options: .caseInsensitive, locale: .current) }
+            var canonical = Dictionary(groups.map { (key($0), $0) }, uniquingKeysWith: { first, _ in first })
+            var mapping: [String: String] = [:]
+            for name in incoming {
+                if let existing = canonical[key(name)] { mapping[name] = existing }
+                else { groups.append(name); canonical[key(name)] = name; mapping[name] = name }
+            }
+            return mapping
+        }
+        let phraseGroups = mergeGroups(archive.phraseGroups, into: &state.phraseGroups)
+        let favoriteGroups = mergeGroups(archive.favoriteGroups, into: &state.favoriteGroups)
+        var added: [UUID: UUID] = [:]
+        for var clip in archive.clips {
+            let sourceID = clip.id
+            if clip.isPhrase, !clip.group.isEmpty { clip.group = phraseGroups[clip.group] ?? clip.group }
+            // Removing a star remembers its group for the next time it is starred.
+            if !clip.favoriteGroup.isEmpty { clip.favoriteGroup = favoriteGroups[clip.favoriteGroup] ?? "" }
+            // Preserve deliberately separate history/snippet copies and
+            // same-content snippets in different groups.
+            let identity = ArchiveIdentity(clip)
+            let local = byID[sourceID]
+            if let local, ArchiveIdentity(local) == identity {
+                report.identical += 1
+                continue
+            }
+            if let count = unmatched[identity], count > 0 {
+                report.identical += 1
+                unmatched[identity] = count - 1
+                continue
+            }
+            if local != nil {
+                report.conflicts += 1
+                guard keepBoth else { continue }
+                clip.id = UUID()
+                report.copies += 1
+            }
+            if clip.kind == .file { report.fileReferences += 1 }
+            clip.bookmarks = [] // Imported bytes must never grant file access.
+            state.clips.append(clip); added[sourceID] = clip.id
+        }
+        let newPhrases = archive.phraseOrder.compactMap { added[$0] }
+        let newFavorites = archive.favoriteOrder.compactMap { added[$0] }
+        if !newPhrases.isEmpty { state.phraseOrder = previousPhrases + newPhrases }
+        if !newFavorites.isEmpty { state.favoriteOrder = previousFavorites + newFavorites }
+        report.added = added.count
+        // Predict the next distinct ordinary copy without trimming this restore.
+        var projected = state
+        trim(&projected, now: now)
+        let ordinary = projected.clips.filter { !$0.isPhrase && !$0.favorite }
+        report.atRisk = state.clips.count - projected.clips.count
+            + (ordinary.count >= max(1, state.preferences.maxHistory) ? 1 : 0)
+        return report
     }
 }
 
 private struct ArchiveIdentity: Hashable {
+    let kind: ClipKind
     let fingerprint: String, title: String, text: String, group: String, favoriteGroup: String
     let isPhrase: Bool, favorite: Bool
     init(_ clip: Clip) {
-        fingerprint = clip.fingerprint; title = clip.title; text = clip.text
+        kind = clip.kind; fingerprint = clip.fingerprint; title = clip.title; text = clip.text
         group = clip.group; favoriteGroup = clip.favoriteGroup
         isPhrase = clip.isPhrase; favorite = clip.favorite
     }

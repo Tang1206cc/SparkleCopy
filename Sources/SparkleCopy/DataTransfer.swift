@@ -20,6 +20,7 @@ extension AppModel {
         guard ready, !preview, !dataTransferBusy else { return }
         dataTransferPhase = .choosing
         let panel = NSSavePanel(); panel.allowedContentTypes = [.json]; panel.canCreateDirectories = true
+        panel.message = L("明文 JSON 含文字、图片和文件路径，不含原文件、授权和设置。请保存在私密位置。")
         panel.nameFieldStringValue = "SparkleCopy-\(Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day().dateSeparator(.dash))).json"
         presentTransferPanel(panel) { response in
             guard response == .OK, let url = panel.url else { self.dataTransferPhase = .idle; return }
@@ -79,21 +80,57 @@ extension AppModel {
             DispatchQueue.main.async { completion(result) }
         }
     }
-    func importData(_ archive: LibraryArchive, completion: ((Bool) -> Void)? = nil) {
+    func importData(_ archive: LibraryArchive, keepBoth: Bool = false, completion: ((Bool) -> Void)? = nil) {
         dataTransferPhase = .processing
+        var committed: LibraryStore.MergeReport?
         edit(completion: { saved in
             self.dataTransferPhase = .idle
-            if saved { self.message = L("数据导入完成，现有条目和设置已保留。") }
+            if saved, let committed {
+                self.message = L("数据导入完成，现有条目和设置已保留。") + "\n" + Self.summary(committed)
+            }
             completion?(saved)
-        }) { try $0.merge(archive) }
+        }) { committed = try $0.merge(archive, keepBoth: keepBoth) }
     }
+
+    static func summary(_ result: LibraryStore.MergeReport) -> String {
+        var lines = ["\(L("新增")) \(result.added)   ·   \(L("相同")) \(result.identical)"]
+        if result.conflicts > 0 {
+            lines.append("\(L("版本冲突")) \(result.conflicts)   ·   \(L("另存副本")) \(result.copies)")
+        }
+        if result.fileReferences > 0 { lines.append("\(L("可能需重新授权的文件条目")) \(result.fileReferences)") }
+        if result.atRisk > 0 {
+            lines.append("\(L("下次新增时预计清理的历史条数")) \(result.atRisk)\n" + L("请先收藏要保留的内容。"))
+        }
+        return lines.joined(separator: "\n")
+    }
+
     private func confirmImport(_ archive: LibraryArchive) {
+        readStore({ store in
+            let report = try store.previewMerge(archive)
+            let copies = report.conflicts > 0 ? try store.previewMerge(archive, keepBoth: true) : nil
+            return (report, copies)
+        }) { result in
+            switch result {
+            case .failure(let error): self.dataTransferPhase = .idle; self.message = L(error.localizedDescription)
+            case .success(let reports): self.showImportOptions(archive, reports.0, copies: reports.1)
+            }
+        }
+    }
+    private func showImportOptions(_ archive: LibraryArchive, _ report: LibraryStore.MergeReport,
+                                   copies: LibraryStore.MergeReport?) {
         dataTransferPhase = .choosing
         let alert = NSAlert(); alert.messageText = L("合并导入数据？")
-        alert.informativeText = "\(archive.clips.count) " + L("条内容") + "\n\n" + L("保留现有条目、分组和设置，重复内容不重复添加。导入条目保留原分组与排序；文件必要时需重新选择授权。")
+        let details = L("保留现有条目、分组和设置，重复内容不重复添加。导入条目保留原分组与排序；文件必要时需重新选择授权。")
+        alert.informativeText = Self.summary(report) + "\n\n" + details
         alert.addButton(withTitle: L("导入数据")); alert.addButton(withTitle: L("取消"))
+        if let copies {
+            let option = L("同时另存冲突副本")
+            alert.addButton(withTitle: option)
+            alert.informativeText += "\n\n" + option + "\n" + Self.summary(copies)
+        }
         let finish: (NSApplication.ModalResponse) -> Void = { response in
             if response == .alertFirstButtonReturn { self.importData(archive) }
+            else if response == .alertThirdButtonReturn, copies != nil { self.importData(archive, keepBoth: true) }
             else { self.dataTransferPhase = .idle }
         }
         if let window = presentationWindow { alert.beginSheetModal(for: window, completionHandler: finish) }

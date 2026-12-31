@@ -12,6 +12,105 @@ final class OrderTransferTests: XCTestCase {
     func encoded<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys; return try encoder.encode(value)
     }
+    func testCaptureCancelledAfterEncodingAndNoOpPreferenceKeepOriginalBytes() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("library.json")
+        let store = try LibraryStore(url: url)
+        try store.ingest(clip("original"))
+        let bytes = try Data(contentsOf: url)
+        let identity = try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? NSNumber
+        var calls = 0
+        XCTAssertThrowsError(try store.ingest(clip("cancelled"), cancelled: { calls += 1; return calls > 1 })) {
+            XCTAssertTrue($0 is CancellationError)
+        }
+        let existing = store.snapshot.preferences.horizontal
+        try store.updatePreferences { $0.horizontal = existing }
+        XCTAssertEqual(store.storedBytes, bytes.count)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? NSNumber, identity)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        XCTAssertEqual(store.snapshot.clips.map(\.text), ["original"])
+    }
+
+    func testPlainTextMustMatchEveryItemBeforeImport() throws {
+        let target = try store()
+        var valid = clip("one")
+        valid.title = "custom"
+        valid = Clip(kind: .text, title: valid.title, text: "one\ntwo", source: "QA", items: valid.items + clip("two").items)
+        var state = LibrarySnapshot(); state.clips = [valid]
+        var archive = LibraryArchive(snapshot: state)
+        XCTAssertNoThrow(try LibraryArchive.decode(archive.encoded()))
+        archive.clips[0].text = "one\nother"
+        XCTAssertThrowsError(try LibraryArchive.decode(JSONEncoder().encode(archive)))
+        XCTAssertThrowsError(try target.merge(archive))
+        XCTAssertTrue(target.snapshot.clips.isEmpty)
+        var edited = clip("é"); edited.text = "e\u{301}"
+        state.clips = [edited]
+        XCTAssertThrowsError(try target.merge(LibraryArchive(snapshot: state)))
+    }
+
+    func testConflictPreviewAndSeparateCopyAreIdempotentAndPreserveOrder() throws {
+        let target = try store()
+        let edited = clip("edited")
+        try target.transaction { $0.clips = [edited] }
+        var original = clip("original", group: "Group"); original.id = edited.id
+        let other = clip("other")
+        var input = LibrarySnapshot(); input.phraseGroups = ["Group"]
+        input.clips = [original, other]; input.phraseOrder = [other.id, original.id]
+        let archive = LibraryArchive(snapshot: input)
+        let preview = try target.previewMerge(archive)
+        XCTAssertEqual(preview.conflicts, 1); XCTAssertEqual(preview.added, 1)
+        XCTAssertEqual(target.snapshot.clips.count, 1)
+        XCTAssertEqual(try target.merge(archive), preview)
+        let both = try target.previewMerge(archive, keepBoth: true)
+        XCTAssertEqual(both.copies, 1); XCTAssertEqual(both.identical, 1)
+        XCTAssertEqual(try target.merge(archive, keepBoth: true), both)
+        XCTAssertEqual(try target.merge(archive, keepBoth: true).added, 0)
+        XCTAssertEqual(target.snapshot.orderedClips(.phrases).map(\.text), ["edited", "other", "original"])
+        XCTAssertEqual(target.snapshot.orderedClips(.phrases).last?.group, "Group")
+        XCTAssertEqual(target.snapshot.orderedClips(.favorites).count, 3)
+        XCTAssertEqual(target.snapshot.clips.first { $0.id == edited.id }?.text, "edited")
+        XCTAssertNoThrow(try LibraryArchive(snapshot: target.snapshot).encoded())
+    }
+
+    func testRetentionForecastMatchesNextDistinctCopyAndExemptsPinned() throws {
+        let now = Date()
+        for days in [0, 30] {
+            for maxCount in [1, 2, 200] {
+                let target = try store()
+                try target.transaction { $0.preferences.maxHistory = maxCount; $0.preferences.retentionDays = days }
+                var input = LibrarySnapshot()
+                input.clips = [clip("old", phrase: false, favorite: false), clip("current", phrase: false, favorite: false), clip("pinned", phrase: false), clip("snippet", favorite: false)]
+                for i in input.clips.indices { input.clips[i].lastUsed = i == 1 ? now : now.addingTimeInterval(-40 * 86400) }
+                let result = try target.merge(LibraryArchive(snapshot: input), now: now)
+                XCTAssertEqual(target.snapshot.clips.count, 4)
+                var fresh = clip("fresh", phrase: false, favorite: false)
+                fresh.createdAt = now; fresh.lastUsed = now
+                try target.ingest(fresh, now: now)
+                XCTAssertEqual(target.snapshot.clips.count, 5 - result.atRisk)
+                XCTAssertTrue(target.snapshot.clips.contains { $0.text == "pinned" })
+                XCTAssertTrue(target.snapshot.clips.contains { $0.text == "snippet" })
+            }
+        }
+    }
+
+    func testExportReplacesOnlyAfterPrivateStaging() throws {
+        let target = try store()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("saved.json")
+        try Data("prior".utf8).write(to: url)
+        try target.ingest(clip("restored"))
+        try target.exportArchive(to: url)
+        XCTAssertEqual(try LibraryArchive.decode(Data(contentsOf: url)).clips.first?.text, "restored")
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+        let bytes = try Data(contentsOf: url)
+        try target.transaction { $0.clips[0].text = "mismatch" }
+        XCTAssertThrowsError(try target.exportArchive(to: url))
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+    }
+
     func testInsertionSlotsCoverGapsFirstLastAndEveryPointerPosition() {
         let a = UUID(), b = UUID(), c = UUID(), d = UUID()
         let frames = [ReorderItemFrame(id: a, lower: 0, upper: 55), ReorderItemFrame(id: b, lower: 59, upper: 130),

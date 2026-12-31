@@ -10,6 +10,11 @@ enum SelfChecks {
             if !condition { throw NSError(domain: "SparkleCopySelfCheck", code: 1, userInfo: [NSLocalizedDescriptionKey: label]) }
             count += 1
         }
+        for language in Localization.supportedLanguages where language != "zh-Hans" {
+            let labels = Localization.libraryLabels[language] ?? [:]
+            try check(Set(labels.keys) == Set(Localization.libraryKeys) && labels.values.allSatisfy { !$0.isEmpty },
+                      "Recording and transfer strings complete for \(language)")
+        }
         try check(NSSound(named: NSSound.Name("Glass")) != nil, "Recording notification system sound available")
         let plain = NSPasteboardItem(); plain.setString("你好 SparkleCopy", forType: .string)
         let text = try AppModel.capture([plain], source: "SelfCheck")!
