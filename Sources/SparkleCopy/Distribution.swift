@@ -39,64 +39,121 @@ struct UpdatesView: View {
     @ObservedObject var updates: UpdateModel
     var body: some View {
         PaperSettingsLayout(page: .updates, subtitle: "通过 GitHub 获取更新") {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 0) {
                     ViewThatFits(in: .horizontal) {
-                        HStack { version; Spacer(minLength: 16); check }
-                        VStack(alignment: .leading, spacing: 12) { version; check }
+                        HStack(spacing: 14) {
+                            version
+                            Spacer(minLength: 12)
+                            check
+                        }
+                        VStack(alignment: .leading, spacing: 12) {
+                            version
+                            check
+                        }
                     }
-                    HairlineDivider()
-                    Toggle(isOn: $updates.checksOnLaunch) {
-                        Label(L("启动时检查更新"), systemImage: "arrow.clockwise")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    if updates.startupFailed {
-                        Text(L("更新服务不可用")).foregroundStyle(PaperPalette.warning)
-                    }
-                }
-                .padding(18)
-                .background(PaperPalette.raised, in: RoundedRectangle(cornerRadius: 14))
-                .hairlineBorder(14)
+                    .padding(16)
 
-                HStack {
-                    Text(L("更新日志")).font(.headline)
-                    Spacer()
-                    Link(destination: Distribution.releases) {
-                        Label("GitHub Releases", systemImage: "arrow.up.right")
-                    }.font(.callout)
+                    HairlineDivider(subtle: true).padding(.leading, 16)
+
+                    HStack(spacing: 12) {
+                        Text(L("启动时检查更新"))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(PaperPalette.ink)
+                            .accessibilityHidden(true)
+                        Spacer(minLength: 6)
+                        Toggle(L("启动时检查更新"), isOn: $updates.checksOnLaunch)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                            .accessibilityLabel(L("启动时检查更新"))
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+
+                    if updates.startupFailed {
+                        HairlineDivider(subtle: true).padding(.leading, 16)
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 11))
+                            Text(L("更新服务不可用"))
+                                .font(.system(size: 11.5))
+                        }
+                        .foregroundStyle(PaperPalette.warning)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                    }
                 }
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(verbatim: "SparkleCopy \(Distribution.version)").fontWeight(.semibold)
-                    Text(verbatim: L("notes"))
-                        .lineSpacing(5).fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                .macCard(radius: 10, fill: PaperPalette.raised)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(L("更新日志"))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(PaperPalette.subdued)
+                            .padding(.leading, 4)
+                        Spacer()
+                        Link(destination: Distribution.releases) {
+                            HStack(spacing: 3.5) {
+                                Text("GitHub Releases")
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(PaperPalette.accent)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text(verbatim: "SparkleCopy \(Distribution.version)")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(PaperPalette.ink)
+                            Spacer()
+                        }
+                        HairlineDivider(subtle: true)
+                        Text(verbatim: L("notes"))
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(PaperPalette.ink.opacity(0.86))
+                            .lineSpacing(5)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .macCard(radius: 10, fill: PaperPalette.raised)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(18)
-                .background(PaperPalette.raised, in: RoundedRectangle(cornerRadius: 14))
-                .hairlineBorder(14)
             }
         }
     }
 
     private var version: some View {
         HStack(spacing: 12) {
-            Image(nsImage: SparkleTheme.icon).resizable().frame(width: 48, height: 48)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(L("当前版本")).foregroundStyle(PaperPalette.subdued).font(.callout)
+            Image(nsImage: SparkleTheme.icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 44, height: 44)
+                .shadow(color: .black.opacity(0.14), radius: 5, y: 2)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2.5) {
+                Text(L("当前版本"))
+                    .foregroundStyle(PaperPalette.subdued)
+                    .font(.system(size: 11))
                 Text(verbatim: "\(Distribution.version) (\(Distribution.build))")
-                    .font(.system(size: 19, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 17, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(PaperPalette.ink)
             }
-        }.fixedSize()
+        }
+        .fixedSize()
     }
 
     private var check: some View {
         Button(action: updates.checkNow) {
-            Label(L("检查更新"), systemImage: "arrow.clockwise.circle")
-        }.buttonStyle(PaperButton(primary: true, height: 32, padding: 13))
-            .disabled(!updates.canCheck).fixedSize()
+            Label(L("检查更新"), systemImage: "arrow.clockwise")
+        }
+        .buttonStyle(PaperButton(primary: true, height: 29, padding: 13, radius: 7))
+        .disabled(!updates.canCheck)
+        .fixedSize()
     }
 }
 
@@ -126,23 +183,48 @@ struct LegalView: View {
     var body: some View {
         let localized = Distribution.text[model.displayLanguage] ?? Distribution.text["en"] ?? [:]
         VStack(spacing: 0) {
-            Picker("", selection: $selection) {
-                ForEach(titles.indices, id: \.self) { i in
-                    Text(localized[titles[i]] ?? titles[i]).tag(i)
+            HStack {
+                Spacer(minLength: 0)
+                Picker("", selection: $selection) {
+                    ForEach(titles.indices, id: \.self) { i in
+                        Text(localized[titles[i]] ?? titles[i]).tag(i)
+                    }
                 }
-            }.labelsHidden().pickerStyle(.segmented).padding(16)
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 420)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .background(PaperPalette.toolbar)
+
             HairlineDivider()
+
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(localized[titles[selection]] ?? titles[selection]).font(.title2.bold())
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(localized[titles[selection]] ?? titles[selection])
+                        .font(.system(size: 18, weight: .bold))
+                        .tracking(-0.3)
+                        .foregroundStyle(PaperPalette.ink)
+                    HairlineDivider(subtle: true)
                     Text(verbatim: selection == 2 ? Distribution.licenses : localized[selection == 0 ? "privacy" : "terms"] ?? "")
-                        .font(.system(size: 14)).lineSpacing(5)
-                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .font(selection == 2 ? .system(size: 12, design: .monospaced) : .system(size: 13))
+                        .foregroundStyle(PaperPalette.ink.opacity(0.86))
+                        .lineSpacing(5.5)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(24).frame(maxWidth: .infinity, alignment: .leading)
-            }.id("\(model.displayLanguage)-\(selection)").background(PaperPalette.canvas)
+                .frame(maxWidth: 620, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 18)
+                .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .id("\(model.displayLanguage)-\(selection)")
+            .background(PaperPalette.paperBackground)
         }
-        .foregroundStyle(PaperPalette.ink).background(PaperPalette.surface)
+        .foregroundStyle(PaperPalette.ink)
+        .background(PaperPalette.surface)
         .tint(PaperPalette.accent)
         .onExitCommand { NSApp.keyWindow?.close() }
     }

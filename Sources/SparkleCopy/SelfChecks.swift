@@ -21,6 +21,23 @@ enum SelfChecks {
         try check(text.kind == .text && text.text == "你好 SparkleCopy", "Text capture")
         let link = NSPasteboardItem(); link.setString("https://github.com/Tang1206cc/SparkleCopy", forType: .string)
         try check(try AppModel.capture([link], source: "SelfCheck")?.kind == .link, "Link classification")
+        var linkPhrase = try AppModel.capture([link], source: "SelfCheck")!
+        linkPhrase.isPhrase = true
+        try check(linkCardHeading(linkPhrase, address: linkPhrase.text) == "github.com", "URL title falls back to the host")
+        linkPhrase.title = "团队工作台"
+        try check(linkCardHeading(linkPhrase, address: linkPhrase.text) == linkPhrase.title, "Named link phrase keeps its title")
+        var card = text
+        card.text = "\n\r\n第一行\r\n\n第二行\u{2028}第三行"
+        try check(textCardLines(card) == ("第一行", "第二行"), "Text card skips empty lines and respects CRLF")
+        card.isPhrase = true
+        card.title = "第一行"
+        try check(textCardLines(card) == ("第一行", "第二行"), "Phrase card avoids repeating the title")
+        card.title = "工作"
+        try check(textCardLines(card) == ("工作", "第一行"), "Named phrase card shows the first line")
+        card.text = "工作"
+        try check(textCardLines(card) == ("工作", nil), "Single-line phrase needs no subtitle")
+        card.text = "\n\n"
+        try check(textCardLines(card) == ("工作", nil), "Blank lines keep the phrase title")
         for (input, expected) in [
             ("https://example.com/notes followed by an annotation", ClipKind.text),
             ("https://example.com/one https://example.org/two", .text),

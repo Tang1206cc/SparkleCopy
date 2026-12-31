@@ -58,13 +58,23 @@ enum UIAuditChecks {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         var files: [String] = []
-        func snapshot<V: View>(_ view: V, size: NSSize, appearance: NSAppearance, name: String) throws {
+        func snapshot<V: View>(_ view: V, size: NSSize, appearance: NSAppearance, name: String,
+                               checkMinimumWidth: Bool = false) throws {
             try autoreleasepool {
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false; window.appearance = appearance
                 let host = NSHostingView(rootView: view); window.contentView = host
                 host.frame = NSRect(origin: .zero, size: size)
                 host.layoutSubtreeIfNeeded(); host.displayIfNeeded()
+                if checkMinimumWidth {
+                    // fittingSize gives the ideal size, not the response to a narrow proposal.
+                    let width = NSHostingController(rootView: view).sizeThatFits(in: size).width
+                    guard width <= size.width else {
+                        throw NSError(domain: "OversizedLayout", code: 1, userInfo: [
+                            NSLocalizedDescriptionKey: "\(name) needs \(width) pt at \(size.width) pt"
+                        ])
+                    }
+                }
                 guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
                     throw NSError(domain: "SparkleCopyLayout", code: 1)
                 }
@@ -135,10 +145,18 @@ enum UIAuditChecks {
                     }
                     try snapshot(GroupManager(model: fixture, scope: scope), size: NSSize(width: 520, height: 610), appearance: appearance,
                                  name: "management-\(scope.rawValue)-\(language)-\(dark ? "dark" : "light").png")
-                    for layout in ["main", "vertical", "horizontal"] {
+                    // The sidebar consumes part of the window. Include it and the longer
+                    // deselect-all label when checking the minimum supported width.
+                    fixture.mainPage = scope == .phrases ? .phrases : .favorites
+                    let ids = fixture.state.orderedClips(scope).map(\.id)
+                    try snapshot(RootView(model: fixture, initialSelection: Set(ids)),
+                                 size: NSSize(width: 800, height: 520), appearance: appearance,
+                                 name: "batch-\(scope.rawValue)-main-\(language)-\(dark ? "dark" : "light").png",
+                                 checkMinimumWidth: true)
+                    for layout in ["vertical", "horizontal"] {
                         fixture.state.preferences.horizontal = layout == "horizontal"
-                        let size = layout == "main" ? NSSize(width: 760, height: 450) : layout == "vertical" ? NSSize(width: 620, height: 374) : NSSize(width: 820, height: 238)
-                        try snapshot(LibraryView(model: fixture, page: scope == .phrases ? .phrases : .favorites, compact: layout != "main", selecting: true, selection: Set(fixture.state.orderedClips(scope).prefix(2).map(\.id))),
+                        let size = layout == "vertical" ? NSSize(width: 620, height: 374) : NSSize(width: 820, height: 238)
+                        try snapshot(LibraryView(model: fixture, page: fixture.mainPage, compact: true, selecting: true, selection: Set(ids.prefix(2))),
                                      size: size, appearance: appearance, name: "batch-\(scope.rawValue)-\(layout)-\(language)-\(dark ? "dark" : "light").png")
                     }
                 }

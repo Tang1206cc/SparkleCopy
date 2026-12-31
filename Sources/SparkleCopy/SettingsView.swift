@@ -14,72 +14,83 @@ struct SettingsView: View {
         Binding(get: { model.state.preferences[keyPath: path] }, set: { value in model.preference { $0[keyPath: path] = value } })
     }
 
+    private var storageRatio: Double {
+        guard LibraryStore.storageLimit > 0 else { return 0 }
+        return min(1, max(0, Double(model.libraryBytes) / Double(LibraryStore.storageLimit)))
+    }
+
+    private var storageHigh: Bool {
+        model.libraryBytes > LibraryStore.storageLimit * 9 / 10
+    }
+
     var body: some View {
-        PaperSettingsLayout(
-            page: .settings,
-            subtitle: "只留下顺手的选择。",
-            tileColors: [Color(red: 0.45, green: 0.31, blue: 0.92), Color(red: 0.34, green: 0.20, blue: 0.78)]
-        ) {
+        PaperSettingsLayout(page: .settings, subtitle: "只留下顺手的选择。") {
             VStack(alignment: .leading, spacing: 14) {
-                section("通用", symbol: "slider.horizontal.3",
-                        tileColors: [Color(red: 0.46, green: 0.48, blue: 0.54), Color(red: 0.33, green: 0.35, blue: 0.40)]) {
+                groupedSection("通用") {
                     switchRow("登录时启动", isOn: Binding(get: { model.loginEnabled }, set: model.setLogin))
-                    rule
-                    VStack(alignment: .leading, spacing: 4) {
-                        switchRow("常驻菜单栏", isOn: binding(\.showMenuBar))
-                        Text(L("轻驻菜单栏，随时取用。"))
-                            .font(.system(size: 11))
-                            .foregroundStyle(PaperPalette.subdued)
-                    }
+                    insetRule
+                    switchRow("常驻菜单栏", subtitle: "轻驻菜单栏，随时取用。", isOn: binding(\.showMenuBar))
                 }
 
-                section("记录与保存", symbol: "clipboard.fill",
-                        tileColors: [Color(red: 0.16, green: 0.56, blue: 0.96), Color(red: 0.08, green: 0.41, blue: 0.85)]) {
+                groupedSection("记录与保存") {
                     switchRow("记录剪贴板", isOn: Binding(get: { model.isRecording }, set: model.setRecording))
-                    rule
-                    VStack(alignment: .leading, spacing: 4) {
-                        switchRow("记录到剪贴内容时播放提示音", isOn: binding(\.recordingSound))
-                        Text(L("内容仅保存在这台 Mac，不上传。带有密码或临时标记的内容会自动跳过。"))
-                            .font(.system(size: 11))
-                            .foregroundStyle(PaperPalette.subdued)
-                            .fixedSize(horizontal: false, vertical: true)
+                    insetRule
+                    switchRow("记录到剪贴内容时播放提示音",
+                              subtitle: "内容仅保存在这台 Mac，不上传。带有密码或临时标记的内容会自动跳过。",
+                              isOn: binding(\.recordingSound))
+                    insetRule
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(L("资料库"))
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(PaperPalette.ink)
+                            Spacer()
+                            Text(verbatim: String(format: "%.1f / %d MiB", Double(model.libraryBytes) / 1_048_576, LibraryStore.storageLimit / 1_048_576))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(storageHigh ? PaperPalette.warning : PaperPalette.subdued)
+                        }
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(PaperPalette.capsule)
+                                if storageRatio > 0 {
+                                    Capsule()
+                                        .fill(storageHigh ? PaperPalette.warning : PaperPalette.accent)
+                                        .frame(width: max(4, proxy.size.width * storageRatio))
+                                }
+                            }
+                        }
+                        .frame(height: 4)
+                        .accessibilityHidden(true)
                     }
-                    rule
-                    HStack {
-                        Text(L("资料库"))
-                        Spacer()
-                        Text(verbatim: String(format: "%.1f / %d MiB", Double(model.libraryBytes) / 1_048_576, LibraryStore.storageLimit / 1_048_576))
-                            .monospacedDigit()
-                            .foregroundStyle(model.libraryBytes > LibraryStore.storageLimit * 9 / 10 ? PaperPalette.warning : PaperPalette.subdued)
-                    }
-                    rule
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+
+                    insetRule
                     selectRow("历史记录上限", selection: binding(\.maxHistory)) {
                         ForEach([100, 200, 500], id: \.self) { Text("\($0) " + L("条")).tag($0) }
                     }
-                    rule
-                    VStack(alignment: .leading, spacing: 4) {
-                        selectRow("保留时间", selection: binding(\.retentionDays)) {
-                            Text(L("7 天")).tag(7); Text(L("30 天")).tag(30); Text(L("90 天")).tag(90); Text(L("不限时间")).tag(0)
-                        }
-                        Text(L("数量与时间限制在下次记录时生效。收藏和快捷用语会保留。"))
-                            .font(.system(size: 11))
-                            .foregroundStyle(PaperPalette.subdued)
-                            .fixedSize(horizontal: false, vertical: true)
+                    insetRule
+                    selectRow("保留时间",
+                              subtitle: "数量与时间限制在下次记录时生效。收藏和快捷用语会保留。",
+                              selection: binding(\.retentionDays)) {
+                        Text(L("7 天")).tag(7); Text(L("30 天")).tag(30); Text(L("90 天")).tag(90); Text(L("不限时间")).tag(0)
                     }
-                    rule
+                    insetRule
                     if #available(macOS 15.4, *) {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 9) {
                             storageLimitNote
                             HStack(alignment: .center, spacing: 12) {
-                                VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
                                         Circle()
                                             .fill(model.clipboardAccess == .allowed ? PaperPalette.positive : PaperPalette.danger)
-                                            .frame(width: 6.5, height: 6.5)
+                                            .frame(width: 6, height: 6)
                                         Text(L(model.clipboardAccess == .allowed ? "剪贴板访问已允许" : model.clipboardAccess == .denied ? "剪贴板访问已拒绝" : "剪贴板访问待允许"))
                                             .fontWeight(.medium)
                                     }
-                                    .font(.system(size: 11))
+                                    .font(.system(size: 11.5))
                                     .foregroundStyle(model.clipboardAccess == .allowed ? PaperPalette.subdued : PaperPalette.ink)
                                     if model.clipboardAccess != .allowed {
                                         Text(L("若系统询问访问剪贴板，请选择允许。持续记录需要在系统设置中允许 SparkleCopy 访问剪贴板。"))
@@ -92,59 +103,91 @@ struct SettingsView: View {
                                 clearHistoryButton
                             }
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     } else {
                         HStack(alignment: .center, spacing: 12) {
                             storageLimitNote
                             Spacer(minLength: 8)
                             clearHistoryButton
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                     }
                 }
 
-                section("呼出与使用", symbol: "command",
-                        tileColors: [Color(red: 0.45, green: 0.31, blue: 0.92), Color(red: 0.34, green: 0.20, blue: 0.78)]) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        selectRow("全局呼出快捷键",
-                                  selection: Binding(get: { prefs.shortcut }, set: model.setShortcut)) {
-                            Text("⇧⌘V").tag("shiftCommandV"); Text("⌥⌘V").tag("optionCommandV"); Text("⌃⌥V").tag("controlOptionV")
-                            Text(L("双击 Command")).tag("doubleCommand"); Text(L("双击 Option")).tag("doubleOption")
-                            Text(L("关闭")).tag("none")
-                        }
-                        if model.usesDoubleModifierShortcut {
-                            Text(L("连续轻按两次并松开"))
-                                .font(.system(size: 11))
-                                .foregroundStyle(PaperPalette.subdued)
-                        }
-                        if model.usesDoubleModifierShortcut && !model.modifierAccess {
-                            HStack(spacing: 8) {
-                                Button(action: model.requestModifierAccess) {
-                                    Label(L("允许输入监控"), systemImage: "checkmark.shield")
+                groupedSection("呼出与使用") {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L("全局呼出快捷键"))
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(PaperPalette.ink)
+                                    .accessibilityHidden(true)
+                                if model.usesDoubleModifierShortcut {
+                                    Text(L("连续轻按两次并松开"))
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(PaperPalette.subdued)
                                 }
-                                .buttonStyle(PaperButton(height: 26, padding: 10))
-                                .fixedSize()
+                            }
+                            Spacer(minLength: 6)
+                            Picker(L("全局呼出快捷键"),
+                                   selection: Binding(get: { prefs.shortcut }, set: model.setShortcut)) {
+                                Text("⇧⌘V").tag("shiftCommandV"); Text("⌥⌘V").tag("optionCommandV"); Text("⌃⌥V").tag("controlOptionV")
+                                Text(L("双击 Command")).tag("doubleCommand"); Text(L("双击 Option")).tag("doubleOption")
+                                Text(L("关闭")).tag("none")
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .controlSize(.small)
+                            .fixedSize()
+                            .accessibilityLabel(L("全局呼出快捷键"))
+                        }
 
-                                Label(L("输入监控未允许，双击目前仅在 SparkleCopy 内可用。"),
-                                      systemImage: "exclamationmark.triangle")
-                                    .font(.system(size: 11))
+                        if model.usesDoubleModifierShortcut && !model.modifierAccess {
+                            HStack(spacing: 9) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11.5))
                                     .foregroundStyle(PaperPalette.warning)
+                                Text(L("输入监控未允许，双击目前仅在 SparkleCopy 内可用。"))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(PaperPalette.ink.opacity(0.84))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 6)
+                                Button(action: model.requestModifierAccess) {
+                                    Text(L("允许输入监控"))
+                                }
+                                .buttonStyle(PaperButton(height: 24, padding: 9, radius: 6))
+                                .fixedSize()
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(PaperPalette.warningFill, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+                            .hairlineBorder(7.5, color: PaperPalette.warning.opacity(0.22))
+                        }
+
+                        if model.shortcutFailed {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11))
+                                Text(L(model.usesDoubleModifierShortcut ? "双击呼出尚未就绪，请退出并重新打开 SparkleCopy。" : "快捷键被占用，请选择其他组合。"))
+                                    .font(.system(size: 11))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
+                            .foregroundStyle(PaperPalette.warning)
                             .padding(.top, 2)
                         }
-                        if model.shortcutFailed {
-                            Label(L(model.usesDoubleModifierShortcut ? "双击呼出尚未就绪，请退出并重新打开 SparkleCopy。" : "快捷键被占用，请选择其他组合。"),
-                                  systemImage: "exclamationmark.triangle")
-                                .font(.system(size: 11))
-                                .foregroundStyle(PaperPalette.warning)
-                        }
                     }
-                    rule
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+
+                    insetRule
                     selectRow("面板布局", selection: binding(\.horizontal)) {
                         Text(L("纵向")).tag(false); Text(L("横向")).tag(true)
                     }
-                    rule
+                    insetRule
                     switchRow("默认拷贝为纯文本", isOn: binding(\.plainText))
-                    rule
+                    insetRule
                     switchRow("拷贝后收起面板", isOn: binding(\.closeAfterCopy))
                 }
 
@@ -153,13 +196,13 @@ struct SettingsView: View {
                         Label(L("导出数据"), systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(PaperButton(height: 36, radius: 10))
+                    .buttonStyle(PaperButton(height: 32, radius: 8))
 
                     Button(action: model.importData) {
                         Label(L("导入数据"), systemImage: "square.and.arrow.down")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(PaperButton(primary: true, height: 36, radius: 10))
+                    .buttonStyle(PaperButton(primary: true, height: 32, radius: 8))
                 }
                 .disabled(!model.ready || model.preview || model.dataTransferBusy)
             }
@@ -186,30 +229,53 @@ struct SettingsView: View {
         Button { confirmClearHistory = true } label: {
             Label(L("清空所有剪贴板记录"), systemImage: "trash")
         }
-        .buttonStyle(DestructiveButton())
+        .buttonStyle(DestructiveButton(height: 26))
         .disabled(!model.ready)
         .fixedSize()
     }
 
-    private func switchRow(_ title: String, isOn: Binding<Bool>) -> some View {
-        HStack(spacing: 10) {
-            Text(L(title)).accessibilityHidden(true)
-            Spacer(minLength: 4)
+    private func switchRow(_ title: String, subtitle: String? = nil, isOn: Binding<Bool>) -> some View {
+        HStack(alignment: subtitle == nil ? .center : .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2.5) {
+                Text(L(title))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(PaperPalette.ink)
+                    .accessibilityHidden(true)
+                if let subtitle {
+                    Text(L(subtitle))
+                        .font(.system(size: 11))
+                        .foregroundStyle(PaperPalette.subdued)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 6)
             Toggle(L(title), isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .accessibilityLabel(L(title))
         }
-        .frame(minHeight: 24)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8.5)
     }
 
     private func selectRow<Value: Hashable, Options: View>(
-        _ title: String, selection: Binding<Value>, @ViewBuilder options: () -> Options
+        _ title: String, subtitle: String? = nil, selection: Binding<Value>, @ViewBuilder options: () -> Options
     ) -> some View {
-        HStack(spacing: 10) {
-            Text(L(title)).accessibilityHidden(true)
-            Spacer(minLength: 4)
+        HStack(alignment: subtitle == nil ? .center : .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2.5) {
+                Text(L(title))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(PaperPalette.ink)
+                    .accessibilityHidden(true)
+                if let subtitle {
+                    Text(L(subtitle))
+                        .font(.system(size: 11))
+                        .foregroundStyle(PaperPalette.subdued)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 6)
             Picker(L(title), selection: selection, content: options)
                 .labelsHidden()
                 .pickerStyle(.menu)
@@ -217,78 +283,27 @@ struct SettingsView: View {
                 .fixedSize()
                 .accessibilityLabel(L(title))
         }
-        .frame(minHeight: 24)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8.5)
     }
 
-    private var rule: some View { HairlineDivider() }
-
-    func section<Content: View>(
-        _ title: String,
-        symbol: String,
-        tileColors: [Color] = [PaperPalette.accent, PaperPalette.accentStrong],
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                SystemIconTile(symbol: symbol, colors: tileColors, size: 22, iconSize: 11, radius: 5.5)
-                Text(L(title))
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(PaperPalette.ink)
-            }
-            .padding(.bottom, 2)
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(PaperPalette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .hairlineBorder(12)
-        .shadow(color: .black.opacity(0.04), radius: 5, y: 1.5)
+    private var insetRule: some View {
+        HairlineDivider(subtle: true).padding(.leading, 14)
     }
-}
 
-struct PaperSettingsLayout<Content: View>: View {
-    let page: Page
-    let subtitle: String
-    var tileColors: [Color] = [Color(red: 0.45, green: 0.31, blue: 0.92), Color(red: 0.34, green: 0.20, blue: 0.78)]
-    @ViewBuilder var content: Content
+    private func groupedSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(L(title))
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(PaperPalette.subdued)
+                .padding(.leading, 4)
 
-    var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                SystemIconTile(
-                    symbol: page == .about ? "sparkles" : page.symbol,
-                    colors: tileColors,
-                    size: 42,
-                    iconSize: 19,
-                    radius: 10
-                )
-                Text(L(page.rawValue))
-                    .font(.system(size: 21, weight: .bold))
-                    .tracking(-0.4)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(L(subtitle))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(PaperPalette.subdued)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 0) {
+                content()
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 22)
-            .frame(width: 184, alignment: .leading)
-            .frame(maxHeight: .infinity, alignment: .topLeading)
-            .background(SidebarSurface())
-            .overlay(alignment: .trailing) { HairlineDivider(vertical: true) }
-
-            ScrollView {
-                content
-                    .frame(maxWidth: 680, alignment: .leading)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 18)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .background(PaperPalette.preview)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .macCard(radius: 10, fill: PaperPalette.raised)
         }
-        .foregroundStyle(PaperPalette.ink)
     }
 }
 
@@ -296,99 +311,83 @@ struct LanguageView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        PaperSettingsLayout(
-            page: .language,
-            subtitle: "选择适合你的界面语言。",
-            tileColors: [Color(red: 0.16, green: 0.58, blue: 0.96), Color(red: 0.08, green: 0.42, blue: 0.85)]
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(spacing: 4) {
-                    let isSystem = model.state.preferences.language == "system"
-                    Button { model.preference { $0.language = "system" } } label: {
-                        HStack(spacing: 12) {
-                            SystemIconTile(symbol: "desktopcomputer",
-                                           colors: [Color(red: 0.45, green: 0.31, blue: 0.92), Color(red: 0.34, green: 0.20, blue: 0.78)],
-                                           size: 34, iconSize: 16, radius: 8.5)
-                            Text(L("跟随系统"))
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(PaperPalette.ink)
-                            Text("macOS")
-                                .font(.system(size: 10, weight: .semibold))
+        PaperSettingsLayout(page: .language, subtitle: "选择适合你的界面语言。") {
+            VStack(alignment: .leading, spacing: 14) {
+                let isSystem = model.state.preferences.language == "system"
+                Button { model.preference { $0.language = "system" } } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "desktopcomputer")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(isSystem ? PaperPalette.accent : PaperPalette.subdued)
+                            .frame(width: 24, height: 24)
+                            .background(isSystem ? PaperPalette.selection : PaperPalette.capsule,
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        Text(L("跟随系统"))
+                            .font(.system(size: 13, weight: isSystem ? .semibold : .medium))
+                            .foregroundStyle(PaperPalette.ink)
+                        Text("macOS")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(PaperPalette.subdued)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(PaperPalette.capsule, in: Capsule())
+                        Spacer()
+                        if isSystem {
+                            Text(L("当前语言"))
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(PaperPalette.accent)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2.5)
-                                .background(PaperPalette.selection, in: Capsule())
-                            Spacer()
-                            if isSystem {
-                                Text(L("当前语言"))
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(PaperPalette.accent)
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(PaperPalette.accent)
-                            } else {
-                                Image(systemName: "circle")
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(PaperPalette.tertiary)
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .frame(height: 52)
-                        .background(
-                            isSystem ? PaperPalette.selection : PaperPalette.capsule.opacity(0.6),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(isSystem ? PaperPalette.selectionBorder : PaperPalette.line, lineWidth: 0.75)
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(PaperPalette.accent)
                         }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(L("跟随系统"))
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowStyle(selected: isSystem, radius: 10))
+                .macCard(radius: 10, fill: PaperPalette.raised)
+                .accessibilityLabel(L("跟随系统"))
+                .accessibilityAddTraits(isSystem ? .isSelected : [])
 
-                    ForEach(Localization.languageChoices, id: \.code) { code, name in
-                        let selected = model.state.preferences.language == code
-                        Button { model.preference { $0.language = code } } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "character.bubble")
-                                    .font(.system(size: 15, weight: .medium))
-                                    .foregroundStyle(selected ? PaperPalette.accent : PaperPalette.subdued)
-                                    .frame(width: 26)
-                                Text(name)
-                                    .font(.system(size: 13.5, weight: selected ? .semibold : .regular))
+                VStack(spacing: 0) {
+                    let choices = Localization.languageChoices
+                    ForEach(Array(choices.enumerated()), id: \.element.code) { index, choice in
+                        let selected = model.state.preferences.language == choice.code
+                        Button { model.preference { $0.language = choice.code } } label: {
+                            HStack(spacing: 10) {
+                                Text(choice.name)
+                                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
                                     .foregroundStyle(PaperPalette.ink)
                                 Spacer()
                                 if selected {
                                     Text(L("当前语言"))
                                         .font(.system(size: 11, weight: .medium))
                                         .foregroundStyle(PaperPalette.accent)
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 14.5))
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 12, weight: .semibold))
                                         .foregroundStyle(PaperPalette.accent)
-                                } else {
-                                    Image(systemName: "circle")
-                                        .font(.system(size: 14.5))
-                                        .foregroundStyle(PaperPalette.tertiary)
                                 }
                             }
-                            .padding(.horizontal, 12)
-                            .frame(height: 36)
+                            .padding(.horizontal, 14)
+                            .frame(height: 34)
                         }
-                        .buttonStyle(RowStyle(selected: selected, radius: 8))
+                        .buttonStyle(RowStyle(selected: selected, radius: 0))
                         .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityLabel(name)
+                        .accessibilityLabel(choice.name)
+
+                        if index + 1 < choices.count {
+                            HairlineDivider(subtle: true).padding(.leading, 14)
+                        }
                     }
                 }
-                .padding(10)
-                .background(PaperPalette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .hairlineBorder(12)
-                .shadow(color: .black.opacity(0.04), radius: 5, y: 1.5)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .macCard(radius: 10, fill: PaperPalette.raised)
 
                 Text(L("语言切换仅更改界面文字，不会改动你的内容和设置。"))
                     .font(.system(size: 11))
                     .foregroundStyle(PaperPalette.subdued)
-                Spacer(minLength: 0)
+                    .padding(.leading, 4)
             }
         }
     }
@@ -396,88 +395,80 @@ struct LanguageView: View {
 
 struct AboutView: View {
     private var versionString: String {
-        let short = Distribution.version
-        let build = Distribution.build
-        return "\(short) (\(build))"
+        "\(Distribution.version) (\(Distribution.build))"
     }
 
     var body: some View {
-        PaperSettingsLayout(
-            page: .about,
-            subtitle: "拷贝之间，自有从容。",
-            tileColors: [Color(red: 0.62, green: 0.33, blue: 0.96), Color(red: 0.45, green: 0.22, blue: 0.85)]
-        ) {
+        PaperSettingsLayout(page: .about, subtitle: "拷贝之间，自有从容。") {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 20) {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [PaperPalette.accent.opacity(0.24), PaperPalette.accent.opacity(0.04), .clear],
-                                    center: .center, startRadius: 10, endRadius: 74
-                                )
-                            )
-                            .frame(width: 140, height: 140)
-                        Image(nsImage: SparkleTheme.icon)
-                            .resizable()
-                            .frame(width: 96, height: 96)
-                            .shadow(color: .black.opacity(0.22), radius: 14, y: 8)
-                    }
-                    .accessibilityHidden(true)
+                VStack(spacing: 14) {
+                    Image(nsImage: SparkleTheme.icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 84, height: 84)
+                        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                        .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(spacing: 5) {
                         Text("SparkleCopy")
-                            .font(.system(size: 28, weight: .bold))
-                            .tracking(-0.6)
+                            .font(.system(size: 24, weight: .bold))
+                            .tracking(-0.5)
+                            .foregroundStyle(PaperPalette.ink)
                         Text(L("拷贝之间，自有从容。"))
-                            .font(.system(size: 13))
+                            .font(.system(size: 12.5))
                             .foregroundStyle(PaperPalette.subdued)
-                        HStack(spacing: 8) {
-                            Text(versionString)
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3.5)
-                                .background(PaperPalette.capsule, in: Capsule())
-                            Text(L("macOS 15 及以上"))
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(PaperPalette.accent)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3.5)
-                                .background(PaperPalette.selection, in: Capsule())
-                        }
-                        .padding(.top, 2)
                     }
-                    Spacer(minLength: 0)
+
+                    HStack(spacing: 7) {
+                        Text(versionString)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(PaperPalette.ink.opacity(0.82))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3.5)
+                            .background(PaperPalette.capsule, in: Capsule())
+                        Text(L("macOS 15 及以上"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(PaperPalette.accent)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3.5)
+                            .background(PaperPalette.selection, in: Capsule())
+                    }
                 }
-                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
-                .background(PaperPalette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .hairlineBorder(14)
-                .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+                .padding(.horizontal, 20)
+                .macCard(radius: 12, fill: PaperPalette.raised)
 
                 HStack(spacing: 10) {
-                    SystemIconTile(symbol: "chevron.left.forwardslash.chevron.right",
-                                   colors: [Color(red: 0.16, green: 0.58, blue: 0.96), Color(red: 0.08, green: 0.42, blue: 0.85)],
-                                   size: 26, iconSize: 12, radius: 6)
-                    Text(L("SparkleAI 官方仓库"))
+                    Image(systemName: "chevron.left.forwardslash.chevron.right")
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(PaperPalette.subdued)
+                        .frame(width: 24, height: 24)
+                        .background(PaperPalette.capsule, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    Text(L("SparkleAI 官方仓库"))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(PaperPalette.ink)
+                    Spacer(minLength: 8)
                     Button { NSWorkspace.shared.open(URL(string: "https://github.com/Tang1206cc/SparkleCopy")!) } label: {
-                        Label("Tang1206cc/SparkleCopy", systemImage: "arrow.up.right")
-                            .fontWeight(.medium)
+                        HStack(spacing: 4) {
+                            Text("Tang1206cc/SparkleCopy")
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(PaperPalette.accent)
                     }
                     .buttonStyle(DocumentLinkStyle())
-                    Spacer(minLength: 0)
                 }
-                .font(.system(size: 12.5))
-                .padding(14)
-                .background(PaperPalette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .hairlineBorder(12)
-                .shadow(color: .black.opacity(0.04), radius: 5, y: 1.5)
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .macCard(radius: 10, fill: PaperPalette.raised)
 
                 Text("© 2026 Sparkle. All Rights Reserved.")
                     .font(.system(size: 11))
                     .foregroundStyle(PaperPalette.tertiary)
-                    .padding(.leading, 4)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 4)
             }
         }
     }

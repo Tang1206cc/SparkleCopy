@@ -193,10 +193,12 @@ final class ClipboardPanel: NSPanel {
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.toolbar = NSToolbar(identifier: "SparkleCopyWindowChrome")
-            window.toolbarStyle = .unified
+            window.toolbarStyle = .unifiedCompact
             window.toolbar?.allowsUserCustomization = false
             window.minSize = NSSize(width: 800, height: 520); window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: RootView(model: model).ignoresSafeArea(edges: .top))
+            let host = NSHostingView(rootView: RootView(model: model))
+            host.safeAreaRegions = []
+            window.contentView = host
             // New layout has its own frame key, so previous oversized test frames
             // do not override the intentionally compact dimensions.
             window.setFrameAutosaveName(model.testing || model.preview ? "SparkleCopy.PreviewLibrary.v3" : "SparkleCopy.Library.v3")
@@ -390,18 +392,30 @@ struct StatusMenuView: View {
     var openMain: () -> Void
     var quit: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+
+    private func count(for page: Page) -> Int {
+        switch page {
+        case .history: model.state.clips.reduce(0) { $0 + ($1.isPhrase ? 0 : 1) }
+        case .phrases: model.state.clips.reduce(0) { $0 + ($1.isPhrase ? 1 : 0) }
+        case .favorites: model.state.clips.reduce(0) { $0 + ($1.favorite ? 1 : 0) }
+        default: 0
+        }
+    }
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 4) {
             HStack(spacing: 8) {
                 Image(nsImage: SparkleTheme.icon)
                     .resizable()
-                    .frame(width: 26, height: 26)
-                    .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                    .interpolation(.high)
+                    .frame(width: 24, height: 24)
+                    .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1.5) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text("SparkleCopy")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .tracking(-0.2)
                         .foregroundStyle(PaperPalette.ink)
                     Text(L("拷贝之间，自有从容"))
                         .font(.system(size: 9.5))
@@ -411,7 +425,7 @@ struct StatusMenuView: View {
                 }
                 Spacer(minLength: 3)
                 Button(action: openMain) {
-                    Image(systemName: "slider.horizontal.3")
+                    Image(systemName: "macwindow")
                         .font(.system(size: 12, weight: .medium))
                 }
                 .buttonStyle(ToolbarIconStyle(size: 26))
@@ -421,33 +435,23 @@ struct StatusMenuView: View {
             .padding(.horizontal, 6)
             .frame(height: 36)
 
-            HairlineDivider()
+            HairlineDivider(subtle: true)
 
             VStack(spacing: 2) {
                 ForEach([Page.history, .phrases, .favorites], id: \.self) { page in
-                    StatusMenuRow(page: page) { open(page) }
+                    StatusMenuRow(page: page, count: model.ready ? count(for: page) : nil) { open(page) }
                 }
             }
 
-            HairlineDivider()
+            HairlineDivider(subtle: true)
 
             HStack(spacing: 6) {
-                Button { model.setRecording(!model.isRecording) } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(model.recordingStatus == "正在记录" ? PaperPalette.positive : PaperPalette.warning)
-                            .frame(width: 6.5, height: 6.5)
-                            .shadow(color: (model.recordingStatus == "正在记录" ? PaperPalette.positive : PaperPalette.warning).opacity(0.45), radius: 3)
-                        Text(L(model.isRecording ? "暂停记录" : "开始记录"))
-                            .font(.system(size: 11.5, weight: .medium))
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(height: 26)
-                    .background(PaperPalette.capsule, in: Capsule())
+                StatusRecordingButton(
+                    active: model.recordingStatus == "正在记录",
+                    title: L(model.isRecording ? "暂停记录" : "开始记录")
+                ) {
+                    model.setRecording(!model.isRecording)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(PaperPalette.ink)
 
                 Spacer(minLength: 3)
 
@@ -455,7 +459,7 @@ struct StatusMenuView: View {
                     Image(systemName: "power")
                         .font(.system(size: 11.5, weight: .medium))
                 }
-                .buttonStyle(ToolbarIconStyle(size: 26))
+                .buttonStyle(ToolbarIconStyle(size: 26, destructive: true))
                 .help(L("退出 SparkleCopy"))
                 .accessibilityLabel(L("退出 SparkleCopy"))
             }
@@ -467,50 +471,110 @@ struct StatusMenuView: View {
         .padding(8)
         .frame(width: 232, height: 202)
         .background(PopoverSurface(radius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08),
+                            scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.10)
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    ),
+                    lineWidth: 0.75
+                )
+                .allowsHitTesting(false)
+        }
         .tint(PaperPalette.accent)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: model.isRecording)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: model.isRecording)
+    }
+}
+
+private struct StatusRecordingButton: View {
+    let active: Bool
+    let title: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(active ? PaperPalette.positive : PaperPalette.warning)
+                    .frame(width: 6, height: 6)
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(PaperPalette.ink)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(
+                hover ? PaperPalette.hoverFill : PaperPalette.capsule,
+                in: Capsule(style: .circular)
+            )
+            .overlay {
+                Capsule(style: .circular)
+                    .strokeBorder(PaperPalette.subtleLine, lineWidth: 0.5)
+            }
+            .contentShape(Capsule(style: .circular))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hover = $0 }
     }
 }
 
 private struct StatusMenuRow: View {
     let page: Page
+    let count: Int?
     let action: () -> Void
     @State private var hover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var tileColors: [Color] {
+    private var iconStyle: (ink: Color, fill: Color) {
         switch page {
-        case .history: [Color(red: 0.43, green: 0.30, blue: 0.90), Color(red: 0.34, green: 0.21, blue: 0.78)]
-        case .phrases: [Color(red: 0.16, green: 0.56, blue: 0.96), Color(red: 0.08, green: 0.42, blue: 0.86)]
-        case .favorites: [Color(red: 0.96, green: 0.62, blue: 0.12), Color(red: 0.86, green: 0.46, blue: 0.06)]
-        default: [PaperPalette.accent, PaperPalette.accentStrong]
+        case .history: (PaperPalette.accent, PaperPalette.selection)
+        case .phrases: (PaperPalette.kind("link").ink, PaperPalette.kind("link").fill)
+        case .favorites: (PaperPalette.star, PaperPalette.warningFill)
+        default: (PaperPalette.accent, PaperPalette.selection)
         }
     }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                SystemIconTile(symbol: page.symbol, colors: tileColors, size: 20, iconSize: 10.5, radius: 5.5)
+                Image(systemName: page.symbol)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(iconStyle.ink)
+                    .frame(width: 22, height: 22)
+                    .background(iconStyle.fill, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+                    .accessibilityHidden(true)
                 Text(L(page.rawValue))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(PaperPalette.ink)
                     .lineLimit(1)
-                Spacer(minLength: 3)
+                Spacer(minLength: 4)
+                if let count {
+                    Text(verbatim: "\(count)")
+                        .font(.system(size: 10.5))
+                        .monospacedDigit()
+                        .foregroundStyle(PaperPalette.tertiary)
+                }
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(hover ? PaperPalette.accent : PaperPalette.tertiary)
-                    .offset(x: hover && !reduceMotion ? 1.5 : 0)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(hover ? PaperPalette.subdued : PaperPalette.tertiary)
             }
-            .padding(.horizontal, 7)
-            .frame(height: 30)
+            .padding(.horizontal, 6)
+            .frame(height: 31)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                     .fill(hover ? PaperPalette.hoverFill : .clear)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
         }
         .buttonStyle(.plain)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hover)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.11), value: hover)
         .onHover { hover = $0 }
     }
 }
@@ -520,6 +584,7 @@ struct QuickView: View {
     var close: () -> Void
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @Namespace private var tabNamespace
 
     @FocusState private var focusedModule: Page?
@@ -533,7 +598,7 @@ struct QuickView: View {
                     if reduceMotion {
                         model.quickPage = page
                     } else {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
                             model.quickPage = page
                         }
                     }
@@ -545,19 +610,20 @@ struct QuickView: View {
                     .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? PaperPalette.ink : PaperPalette.subdued)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 26)
+                    .frame(height: 25)
                     .background {
                         if isSelected {
-                            Capsule()
-                                .fill(PaperPalette.raised)
-                                .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(PaperPalette.elevatedControl)
+                                .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.07), radius: 2, y: 0.75)
                                 .overlay {
-                                    Capsule().strokeBorder(PaperPalette.line, lineWidth: 0.6)
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(PaperPalette.line, lineWidth: 0.6)
                                 }
                                 .matchedGeometryEffect(id: "quickTab", in: tabNamespace)
                         }
                     }
-                    .contentShape(Capsule())
+                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .focused($focusedModule, equals: page)
@@ -565,10 +631,13 @@ struct QuickView: View {
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .padding(3)
+        .padding(2.5)
         .frame(width: 270)
-        .background(PaperPalette.capsule, in: Capsule())
-        .overlay { Capsule().strokeBorder(PaperPalette.line, lineWidth: 0.5) }
+        .background(PaperPalette.capsule, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(PaperPalette.subtleLine, lineWidth: 0.6)
+        }
         .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
             guard let focusedModule, let index = modules.firstIndex(of: focusedModule) else { return .ignored }
             let offset = press.key == .leftArrow ? -1 : 1
@@ -577,7 +646,7 @@ struct QuickView: View {
             self.focusedModule = target
             return .handled
         }
-        .clipShape(Capsule())
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
     var body: some View {
@@ -588,7 +657,7 @@ struct QuickView: View {
                     Spacer()
                     Button(action: close) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 10, weight: .semibold))
                             .frame(width: 22, height: 22)
                             .background(PaperPalette.capsule, in: Circle())
                     }
@@ -597,21 +666,30 @@ struct QuickView: View {
                     .accessibilityLabel(L("收起"))
                 }
             }
-            .frame(height: model.state.preferences.horizontal ? 46 : 44)
+            .frame(height: 38)
             .padding(.horizontal, 12)
             .overlay(alignment: .bottom) { HairlineDivider() }
 
             LibraryView(model: model, page: model.quickPage, compact: true, dismiss: close)
         }
-        .background(PopoverSurface(radius: 16, material: .hudWindow))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(PopoverSurface(radius: 14, material: .hudWindow))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(PaperPalette.strongLine, lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10),
+                            scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.13)
+                        ],
+                        startPoint: .top, endPoint: .bottom
+                    ),
+                    lineWidth: 0.75
+                )
                 .allowsHitTesting(false)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 15.25, style: .continuous)
+            RoundedRectangle(cornerRadius: 13.25, style: .continuous)
                 .strokeBorder(PaperPalette.rim, lineWidth: 0.5)
                 .padding(0.75)
                 .allowsHitTesting(false)

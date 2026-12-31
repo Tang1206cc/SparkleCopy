@@ -268,15 +268,16 @@ private struct UpdatePanel: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 44, height: 44)
-                    .shadow(color: Color.black.opacity(0.16), radius: 4, y: 2)
+                    .shadow(color: Color.black.opacity(0.14), radius: 4, y: 2)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3.5) {
                     Text(verbatim: title)
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
+                        .tracking(-0.2)
                         .foregroundStyle(PaperPalette.ink)
                     if let detail {
                         Text(verbatim: detail)
-                            .font(.system(size: 12.5))
+                            .font(.system(size: 12))
                             .foregroundStyle(PaperPalette.subdued)
                     }
                 }
@@ -290,8 +291,8 @@ private struct UpdatePanel: View {
             if let notes, !notes.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: notesTitle)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(PaperPalette.accent)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(PaperPalette.subdued)
                     ViewThatFits(in: .vertical) {
                         notesText(notes).fixedSize(horizontal: false, vertical: true)
                         ScrollView { notesText(notes) }.frame(height: notesLimit)
@@ -299,7 +300,7 @@ private struct UpdatePanel: View {
                     .frame(maxHeight: notesLimit, alignment: .topLeading)
                 }
                 .padding(12)
-                .background(PaperPalette.raised, in: RoundedRectangle(cornerRadius: 10)).hairlineBorder(10)
+                .macCard(radius: 9, fill: PaperPalette.raised)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 14)
             }
@@ -311,7 +312,7 @@ private struct UpdatePanel: View {
             }
 
             if !actions.isEmpty {
-                PaperPalette.line.frame(height: 1)
+                HairlineDivider()
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         if let skip { actionButton(skip); Spacer(minLength: 6) }
@@ -324,19 +325,19 @@ private struct UpdatePanel: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 11)
-                .background(PaperPalette.chrome)
+                .background(PaperPalette.toolbar)
             }
         }
         .frame(width: width)
         .fixedSize(horizontal: false, vertical: true)
-        .background(PaperPalette.chrome)
+        .background(PaperPalette.surface)
     }
 
     private func notesText(_ value: String) -> some View {
         Text(verbatim: value)
-            .font(.system(size: 12.5))
-            .foregroundStyle(PaperPalette.ink)
-            .lineSpacing(2.5)
+            .font(.system(size: 12))
+            .foregroundStyle(PaperPalette.ink.opacity(0.88))
+            .lineSpacing(3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
     }
@@ -350,10 +351,10 @@ private struct UpdatePanel: View {
         return Button { driver.choose(action) } label: {
             Text(verbatim: strings.text(.init(action.key)))
                 .font(.system(size: 12, weight: primary ? .semibold : .medium))
-                .padding(.horizontal, secondary ? 5 : 12)
-                .frame(minHeight: 28)
+                .padding(.horizontal, secondary ? 6 : 12)
+                .frame(minHeight: 26)
         }
-        .buttonStyle(PaperButton(primary: primary, quiet: secondary, height: 30, padding: 2))
+        .buttonStyle(PaperButton(primary: primary, quiet: secondary, height: 28, padding: 2))
         .keyboardShortcut(primary ? .defaultAction : (action.key == actions.first?.key ? .cancelAction : nil))
         .fixedSize()
     }

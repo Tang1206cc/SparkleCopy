@@ -292,13 +292,13 @@ struct DataTransferButtonStyle: ButtonStyle {
         let image = NSImage(size: frame.size); image.addRepresentation(bitmap)
         let view = NSImageView(frame: NSRect(origin: .zero, size: frame.size)); view.image = image
         view.imageScaling = .scaleAxesIndependently; view.wantsLayer = true
-        view.layer?.cornerRadius = 9; view.layer?.masksToBounds = true
+        view.layer?.cornerRadius = 8; view.layer?.masksToBounds = true
         view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        view.layer?.borderWidth = 1; view.layer?.borderColor = NSColor(SparkleTheme.accent).withAlphaComponent(0.55).cgColor
+        view.layer?.borderWidth = 1; view.layer?.borderColor = NSColor(SparkleTheme.accent).withAlphaComponent(0.45).cgColor
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false; panel.isOpaque = false; panel.backgroundColor = .clear
         panel.hasShadow = true; panel.ignoresMouseEvents = true; panel.hidesOnDeactivate = false
-        panel.level = window.level; panel.alphaValue = 0.85; panel.contentView = view
+        panel.level = window.level; panel.alphaValue = 0.92; panel.contentView = view
         window.addChildWindow(panel, ordered: .above); capsule = panel
         let line = ClipInsertionLine(); host.addSubview(line, positioned: .above, relativeTo: nil); marker = line
     }
@@ -396,8 +396,8 @@ struct DataTransferButtonStyle: ButtonStyle {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
         if isSource {
-            NSColor(SparkleTheme.accent).withAlphaComponent(0.10).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+            NSColor(SparkleTheme.accent).withAlphaComponent(0.08).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
         }
     }
 }
