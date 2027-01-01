@@ -3,8 +3,8 @@
 </p>
 <h1 align="center">SparkleCopy</h1>
 <p align="center">
-  A native clipboard manager for Mac by <strong>SparkleAI</strong>.<br>
-  Search your history and reuse snippets without leaving the keyboard.
+  A native Mac clipboard app by <strong>SparkleAI</strong>.<br>
+  Search your history and reuse snippets.
 </p>
 <p align="center">
   <strong><a href="https://github.com/Tang1206cc/SparkleCopy/releases/latest">Download for macOS</a></strong> ·

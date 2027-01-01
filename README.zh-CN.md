@@ -4,7 +4,7 @@
 <h1 align="center">SparkleCopy</h1>
 <p align="center">
   <strong>SparkleAI</strong> 开发的 Mac 原生剪贴板工具。<br>
-  用键盘找回刚才拷贝的内容，随时取用常用回复。
+  按快捷键查找历史记录和常用回复。
 </p>
 <p align="center">
   <strong><a href="https://github.com/Tang1206cc/SparkleCopy/releases/latest">下载 macOS 版</a></strong> ·
