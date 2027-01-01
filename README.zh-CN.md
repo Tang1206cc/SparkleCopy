@@ -1,73 +1,101 @@
-# SparkleCopy
+<p align="center">
+  <img src="docs/images/app-icon.png" width="88" height="88" alt="">
+</p>
+<h1 align="center">SparkleCopy</h1>
+<p align="center">
+  <strong>SparkleAI</strong> 开发的 Mac 原生剪贴板工具。<br>
+  用键盘找回刚才拷贝的内容，随时取用常用回复。
+</p>
+<p align="center">
+  <strong><a href="https://github.com/Tang1206cc/SparkleCopy/releases/latest">下载 macOS 版</a></strong> ·
+  <a href="README.md">English</a> ·
+  <a href="https://github.com/Tang1206cc/SparkleCopy/issues">问题与建议</a>
+</p>
 
-[English](README.md) · [下载最新版本](https://github.com/Tang1206cc/SparkleCopy/releases/latest) · [Apache License 2.0](LICENSE)
+![SparkleCopy 主窗口，左侧切换资料库，顶部筛选类型，右侧预览例会笔记](docs/images/library-zh.webp)
 
-SparkleCopy 是 **SparkleAI** 为 macOS 15 及以上系统开发的原生剪贴板工具。刚刚被覆盖的一段话、反复使用的回复、稍后要粘贴的图片，都可以从菜单栏或快捷键呼出。资料库保存在当前 Mac。
+## 安装与更新
 
-![SparkleCopy 主窗口。左侧切换资料库，顶部筛选类型，右侧预览例会笔记](docs/images/library-zh.webp)
+**macOS 15 及以上 · 支持 Apple 芯片与 Intel**
+
+正式版经 Developer ID 签名和 Apple 公证。
+
+- **首次安装**　从[最新发布页](https://github.com/Tang1206cc/SparkleCopy/releases/latest)下载 **DMG**，打开后将 SparkleCopy 拖入「应用程序」。推出磁盘映像，再从「应用程序」启动。ZIP 供应用内更新使用。
+- **已安装 GitHub 版**　打开「版本管理」→「检查更新」，由你决定何时下载和安装。
+- **从 Mac App Store 版迁移**　替换旧版前，请先阅读[换版指南](docs/MIGRATION.md)。
 
 ## 第一次使用
 
-1. 打开 SparkleCopy，点 **开始记录**。新资料库默认暂停记录。macOS 15.4 及以上系统需要在系统设置中允许 SparkleCopy 始终读取剪贴板，才能连续记录。
-2. 到其他应用拷贝一段文字、一个链接、一张图片或一个文件。按 **⇧⌘V**，也可以从菜单栏打开 SparkleCopy。输入关键词查找内容或来源，或按类型筛选。
-3. 拷贝需要的条目，回到目标应用按 **⌘V** 粘贴。在富文本上打开右键菜单，还可以选择拷贝为纯文本、去除换行或去除空格。
+1. 新资料库默认暂停记录。点击「开始记录」，再到其他应用拷贝一段文字。macOS 15.4 及以上系统需要在系统设置中允许 SparkleCopy 访问剪贴板，才能持续记录。
+2. 按 **⇧⌘V** 或从菜单栏呼出快捷面板。可按内容、来源应用或分组搜索，也能组合关键词、按类型筛选。
+3. 选中条目，按回车键拷贝，回到目标应用按 **⌘V** 粘贴。右键点按文字条目，还能选择拷贝为纯文本、去除换行或去除空格。
 
-**安装**　从 [GitHub Releases](https://github.com/Tang1206cc/SparkleCopy/releases/latest) 下载通用版 DMG，打开后将 SparkleCopy 拖入「应用程序」。正式版经 Developer ID 签名和 Apple 公证，支持 Apple 芯片与 Intel。原 Mac App Store 用户请先阅读[换版指南](docs/MIGRATION.md)。
+两种面板都能用 **↑ ↓** 选择条目。横向卡片获得焦点后，还可以用 **← →** 切换。按 **Esc** 收起面板。两种布局各自记住位置。
 
-## 资料整理与取用
+![浅色纵向面板显示剪贴板历史，深色横向面板显示快捷用语](docs/images/panels-zh.webp)
 
-| 想做什么 | 操作方式 |
-| --- | --- |
-| 找回之前拷贝的内容 | 在历史记录中组合多个关键词，预览文字和图片后再拷贝。文件条目保存原文件的引用。 |
-| 留下常用回复或附件 | 建立快捷用语、编辑标题，再按用途分组。收藏和快捷用语各自保存分组和顺序。 |
-| 批量整理 | 拖动调整用语或收藏的顺序，用 Shift 连选后批量移动或删除。删除分组时，其中的条目会回到“未分组”。 |
-| 在小窗口中取用 | 选择纵向或横向悬浮面板，两种布局分别记住位置。按 Esc 收起，也可设为拷贝后自动收起。 |
-| 把资料带到另一台 Mac | 在设置中导出 JSON，在另一台 Mac 上导入。合并会保留已有条目和偏好，并补充新条目、分组与顺序。系统要求文件授权时，重新选择原文件即可。 |
+## 整理常用内容
 
-两种面板都能用 ↑ 和 ↓ 选择条目，横向卡片获得焦点后还可以用 ← 和 → 切换。按回车键拷贝所选条目。
+- **收藏**　普通历史默认最多 200 条、保留 30 天。从应用内再次拷贝不会延长保留期。想长期保留的条目可以加入收藏。
+- **快捷用语**　给常用回复、链接或文件引用起个方便查找的标题。快捷用语和收藏都支持独立分组与排序。
+- **批量整理**　按住 Shift 连选条目，再批量移动或删除。拖动可调整快捷用语或收藏的顺序。删除分组后，其中的条目会回到「未分组」。
 
-![中文呼出面板。纵向浅色布局支持逐条预览，横向深色布局适合在紧凑空间中取用](docs/images/panels-zh.webp)
+界面跟随系统明暗外观，支持简体中文、繁体中文、英语等 12 种语言。
 
-## 数据与权限
+## 隐私与数据
 
-**记录方式**　从 1.4.0 起，开始或恢复记录后，SparkleCopy 会等待下一次拷贝。仍在使用 1.3.0 时，恢复前请先用普通文字替换剪贴板里的敏感内容。应用定期检查剪贴板，快速连续拷贝时可能只记录最后一条。如遇写入失败，请先核对记录状态。
+资料库保存在本机沙盒中，记录、搜索和拷贝均可离线使用。应用默认在启动时通过 Sparkle 向 GitHub 检查更新，可在「版本管理」关闭。更新请求不会发送剪贴板或资料库内容。主窗口底部可离线阅读隐私政策、服务条款与许可证。
 
-**导入资料库**　导入前可查看新增、重复、冲突条目，以及下次清理的预计数量。遇到冲突，默认保留本机版本，也可以同时保留两份。导入后，请在新增历史前收藏希望保留的旧条目。从应用内拷贝不会延长保留期。
+<details>
+<summary><strong>怎样避免记录敏感内容？</strong></summary>
 
-- **本机资料库。** 应用在沙盒内的 `Application Support/SparkleCopy/library.json` 保存资料。普通历史默认最多 200 条、保留 30 天。收藏和快捷用语独立保留。
-- **敏感内容。** 带有保密、临时或自动生成标记的剪贴板条目会被跳过。来源应用可能没有标记敏感文字，拷贝这类内容前可以暂停记录。
-- **文件与导出。** 文件引用通过安全作用域书签访问。导出的 JSON 可能包含可读文字、文件路径和图片数据，原始文件及其访问授权留在原处。请将导出文件保存在只有预期读者能访问的位置。
-- **快捷键权限。** 普通组合键可直接使用。选用“双击 Command”或“双击 Option”时，应用需要“输入监控”权限才能在其他应用处于前台时识别修饰键连击。
-- **网络与更新。** 记录、搜索和拷贝均可离线使用。「版本管理」默认启动时通过 Sparkle 向 GitHub 检查更新，可关闭或手动检查。下载与安装由你决定。更新请求不会发送剪贴板和资料库内容。隐私政策、服务条款和许可证可在主窗口底部离线阅读。
+从 1.4.0 起，开始或恢复记录后，应用会等待下一次拷贝。若仍在使用 1.3.0，恢复前请先用普通文字替换剪贴板里的敏感内容。应用会跳过带有保密、临时或自动生成标记的条目。部分应用不会标记敏感文字，建议在拷贝前暂停记录。
 
-界面跟随系统明暗外观，支持包括简体中文、繁体中文、英语在内的 12 种语言。
+应用定期检查剪贴板，快速连续拷贝时可能只记录最后一条。如遇写入失败，请核对记录状态。
 
-## 技术架构
+</details>
 
-| 组件 | 职责 |
-| --- | --- |
-| [CopyCore](Sources/CopyCore) | 定义条目、用语与收藏的独立分组、搜索、保留规则及归档合并。资料库存储使用跨进程文件锁，写入前校验快照，再原子替换 JSON 文件。 |
-| [SparkleCopy](Sources/SparkleCopy) | SwiftUI 绘制资料库和设置界面，AppKit 管理菜单栏、浮动窗口与系统剪贴板，应用模型协调捕获与串行存储。 |
-| [Resources](Resources) | 应用标识与版本号、沙盒权限、隐私清单和应用图标。 |
-| [CopyCoreTests](Tests/CopyCoreTests) | 覆盖持久化、旧资料兼容、分组操作、归档传输、面板位置及失败路径。 |
+<details>
+<summary><strong>什么时候需要「输入监控」权限？</strong></summary>
 
-Swift Package Manager 用于构建可执行程序和运行单元测试，共享的 Xcode 工程负责打包沙盒应用。两者使用 Apple SDK 及 macOS 自带的 libxml2。[依赖与素材来源](docs/DEPENDENCIES.md)
+默认快捷键 **⇧⌘V** 无需输入监控权限。选用「双击 Command」或「双击 Option」时，应用需要该权限才能在其他应用处于前台时识别连击。如果只在 SparkleCopy 内有效，请检查系统设置中的输入监控授权，并确认打开的是「应用程序」里的副本。
+
+</details>
+
+<details>
+<summary><strong>如何导出资料或换一台 Mac？</strong></summary>
+
+在设置中导出 JSON 并妥善保管。导出文件可能包含可读文字、图片和文件路径。文件条目保存的是引用，原文件、访问授权与偏好设置不随 JSON 迁移。在另一台 Mac 上可能需要重新选择原文件。
+
+导入前可查看新增、重复、冲突条目和预计清理数量。遇到冲突时，默认保留本机版本，也可以同时保留两份。下次记录时会执行保留规则，请先收藏想长期保留的旧条目。
+
+</details>
 
 ## 从源码构建
 
-安装完整 Xcode 并选为当前开发者目录。SwiftPM 首次运行会下载锁定的 Sparkle 依赖。测试不需要签名，开发应用包需要有效的 Apple Development 签名身份。若有多个身份，请设置 SPARKLECOPY_SIGN_IDENTITY 为选定证书的 SHA-1。
+安装完整 Xcode 并选为当前开发者目录，运行 `swift test`。SwiftPM 会下载锁定版本的 Sparkle 依赖。测试无需签名证书。无签名构建与原生回归检查见[贡献指南](CONTRIBUTING.md)。
+
+<details>
+<summary><strong>开发签名构建与项目结构</strong></summary>
+
+请选择未使用的输出目录，并准备有效的 Apple Development 签名身份。若有多个身份，将 `SPARKLECOPY_SIGN_IDENTITY` 设为选定证书的 SHA-1。
 
 ```sh
-swift test
 python3 -B scripts/build.py output/dev
 output/dev/SparkleCopy.app/Contents/MacOS/SparkleCopy --self-test
-open output/dev/SparkleCopy.app --args --preview
+open -n output/dev/SparkleCopy.app --args --preview
 ```
 
-请选择未使用的输出目录。开发版和预览版不会连接正式更新源。参阅[贡献指南](CONTRIBUTING.md)和[发版流程](docs/RELEASING.md)。
+预览使用内存中的示例资料库。开发版和预览版不会启动正式更新。
 
-## 许可证与支持
+- [CopyCore](Sources/CopyCore) 负责搜索、历史保留、归档合并及带跨进程锁的原子写入。参阅[核心测试](Tests/CopyCoreTests)。
+- [SparkleCopy](Sources/SparkleCopy) 通过 SwiftUI 绘制界面，AppKit 管理窗口、菜单栏与剪贴板。[Resources](Resources) 包含应用信息、沙盒权限、隐私清单和图标。
+- [依赖与素材来源](docs/DEPENDENCIES.md) · [发版流程](docs/RELEASING.md)
 
-仓库内的原创源码、文档及美术素材采用 [Apache License 2.0](LICENSE)，署名见 [NOTICE](NOTICE)。SparkleAI、SparkleCopy 的名称和标识适用许可证中的商标条款。
+</details>
 
-可复现的问题和功能建议可提交到 [GitHub Issues](https://github.com/Tang1206cc/SparkleCopy/issues)。涉及安全问题时，请按[安全报告说明](SECURITY.md)私下提交。
+## 支持与许可
+
+在[公开提交问题或建议](https://github.com/Tang1206cc/SparkleCopy/issues/new/choose)时，请使用虚构的示例资料。安全或隐私问题请[私下报告](SECURITY.md)。
+
+原创源码、文档和美术素材采用 [Apache License 2.0](LICENSE)，署名见 [NOTICE](NOTICE)。SparkleAI 与 SparkleCopy 的名称和标识适用许可证中的商标条款。

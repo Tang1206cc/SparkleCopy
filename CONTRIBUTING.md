@@ -26,7 +26,7 @@ SPARKLECOPY_AUDIT_LANGUAGES=zh-Hans,en,nl bash scripts/check-native.sh .build/de
 
 Omit the language override for all 12 languages. Set `SPARKLECOPY_STRESS=1` to include the larger image, long text and five-second lock scenarios. Use a fresh output directory when comparing runs. Inspect the rendered views as well as the automated checks. CI runs the full matrix weekly and on manual dispatch.
 
-After publication, run `bash scripts/check-release.sh "v$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"` from the matching checkout. The release job downloads the public artifacts, checks their digests, Sparkle signatures, app identity, code signatures and notarization tickets, then removes its temporary copy. It needs no signing credentials. Verify an actual upgrade in a separate account when a newer version is available.
+After publication, run `bash scripts/check-release.sh "v$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resources/Info.plist)"` from the matching checkout. The release job downloads the public artifacts, checks their digests, Sparkle signatures, app identity, update settings, ZIP app permissions, architectures, entitlements, code signatures and notarization tickets, then removes its temporary copy. It needs no signing credentials. Verify an actual upgrade in a separate account when a newer version is available.
 
 For runtime checks, build the signed app as described in the [README](README.md). These entry points exercise the native app with sample data:
 

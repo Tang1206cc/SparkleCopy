@@ -4,6 +4,7 @@ import argparse
 import os
 import plistlib
 import re
+import stat
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +39,28 @@ def sign(app, signer, release):
     run(*options, '--entitlements', 'Resources/SparkleCopy.entitlements', app)
     verify(app, release)
 
+def verify_release_bundle(app, info):
+    expected = plistlib.loads((ROOT/'Resources/Info.plist').read_bytes())
+    for key in ('CFBundleShortVersionString', 'CFBundleVersion', 'LSMinimumSystemVersion',
+                'SUFeedURL', 'SUPublicEDKey', 'SURequireSignedFeed',
+                'SURequireFeedBundleIdentifier', 'SUVerifyUpdateBeforeExtraction'):
+        if info.get(key) != expected[key]:
+            raise SystemExit(f'Release metadata mismatch: {key}')
+    if info.get('CFBundleIdentifier') != 'com.sparklecopy.mac':
+        raise SystemExit('Release bundle identifier mismatch')
+    # Code signing alone does not catch owner-only files created under umask 077.
+    for path in [app, *app.rglob('*')]:
+        if path.is_symlink():
+            if app.resolve() not in path.resolve(strict=True).parents:
+                raise SystemExit(f'Link outside app: {path}')
+            continue
+        mode = stat.S_IMODE(path.stat().st_mode)
+        wanted = 0o755 if path.is_dir() or mode & 0o111 else 0o644
+        if mode != wanted:
+            raise SystemExit(f'Unexpected permissions {mode:o} on {path}. Rebuild with umask 022.')
+    if not os.access(app/'Contents/MacOS/SparkleCopy', os.X_OK):
+        raise SystemExit('Missing or non-executable application binary')
+
 def verify(app, release):
     run('codesign', '--verify', '--deep', '--strict', app)
     resources = app/'Contents/Resources'
@@ -48,6 +71,8 @@ def verify(app, release):
     info = plistlib.loads((app/'Contents/Info.plist').read_bytes())
     if (info.get('SparkleCopyDistribution') == 'github') != release:
         raise SystemExit('Distribution mode mismatch')
+    if release:
+        verify_release_bundle(app, info)
     for item in (app/'Contents').rglob('*'):
         if not item.is_file() or item.is_symlink() or not os.access(item, os.X_OK):
             continue
